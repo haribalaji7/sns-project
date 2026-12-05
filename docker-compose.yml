@@ -1,0 +1,9 @@
+services:
+  sentinel-ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sentinel-ai-web
+    ports:
+      - "8080:80"
+    restart: unless-stopped
