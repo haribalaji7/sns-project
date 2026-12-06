@@ -5,6 +5,7 @@ import {
   Bell,
   Bot,
   Boxes,
+  BrainCircuit,
   ChevronLeft,
   ChevronRight,
   Cpu,
@@ -26,11 +27,12 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Sparkles,
   TrendingUp,
   Users,
   X,
 } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { useSentinel } from '../context/sentinelHooks';
 import { ENVIRONMENTS } from '../data/mockData';
 import type { EnvironmentId, NavPage, UserRole } from '../types/sentinel';
 
@@ -46,6 +48,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'command-center', label: 'Overview', icon: LayoutDashboard, section: 'Observe' },
   { id: 'dashboards', label: 'Dashboards', icon: LayoutGrid, section: 'Observe' },
   { id: 'problems', label: 'Problems', icon: AlertOctagon, section: 'Observe' },
+  { id: 'root-cause-analysis', label: 'Root Cause Analysis', icon: BrainCircuit, section: 'Observe' },
   { id: 'topology', label: 'Services & Topology', icon: GitBranch, section: 'Observe' },
   { id: 'infrastructure', label: 'Infrastructure', icon: Server, section: 'Observe' },
   { id: 'kubernetes', label: 'Kubernetes', icon: Boxes, section: 'Observe' },
@@ -66,6 +69,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'capacity', label: 'Capacity Planning', icon: TrendingUp, section: 'Operate' },
   { id: 'change-history', label: 'Change History', icon: History, section: 'Operate' },
   { id: 'simulation-lab', label: 'Simulation Lab', icon: FlaskConical, section: 'Operate' },
+  { id: 'adaption', label: 'Adaption Labs AI', icon: Sparkles, section: 'Operate' },
 
   // Manage
   { id: 'environments', label: 'Environments', icon: Globe, section: 'Manage' },
@@ -94,7 +98,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     applications,
     incidents,
     recoveryActions,
+    anomalyAlerts,
     liveEvents,
+    hosts,
+    containers,
+    logs,
+    setSelectedIncidentId,
+    testShoppingConnection,
+    shopStatus,
   } = useSentinel();
 
   const [collapsed, setCollapsed] = useState(false);
@@ -111,6 +122,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const pendingApprovalsCount = recoveryActions.filter(
     (r) => r.environmentId === activeEnvironment && r.approvalStatus === 'pending'
   ).length;
+  const globalPendingApprovalsCount = recoveryActions.filter(
+    (r) => r.approvalStatus === 'pending'
+  ).length;
+  const activeAlertsCount = anomalyAlerts.filter((a) => a.status === 'active').length;
 
   const envApps = applications.filter((a) => a.environmentId === activeEnvironment);
 
@@ -120,13 +135,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       <aside
         onMouseEnter={() => collapsed && setHoveredNav(true)}
         onMouseLeave={() => setHoveredNav(false)}
-        className={`flex flex-col border-r border-[#1E2430] bg-[#0B0E14] transition-all duration-200 ${
-          isExpanded ? 'w-60' : 'w-16'
-        }`}
+        className={`flex flex-col border-r border-[#1E2430] bg-[#0B0E14] transition-all duration-200 ${isExpanded ? 'w-60' : 'w-16'
+          }`}
       >
         {/* Brand */}
         <div className="flex h-14 items-center justify-between border-b border-[#1E2430] px-3.5">
-          {!collapsed && (
+          {isExpanded && (
             <div className="flex items-center gap-2.5">
               <div className="flex h-8 w-8 items-center justify-center rounded-md bg-indigo-600/20 border border-indigo-500/40 text-indigo-400">
                 <Cpu className="h-4 w-4" />
@@ -137,7 +151,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             </div>
           )}
-          {collapsed && (
+          {!isExpanded && (
             <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-md bg-indigo-600/20 border border-indigo-500/40 text-indigo-400">
               <Cpu className="h-4 w-4" />
             </div>
@@ -156,7 +170,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           {NAV_ITEMS.map((item, idx) => {
             const Icon = item.icon;
             const isActive = activePage === item.id;
-            const showSection = !collapsed && (idx === 0 || NAV_ITEMS[idx - 1].section !== item.section);
+            const showSection = isExpanded && (idx === 0 || NAV_ITEMS[idx - 1].section !== item.section);
 
             return (
               <React.Fragment key={item.id}>
@@ -167,11 +181,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 )}
                 <button
                   onClick={() => setActivePage(item.id)}
-                  className={`group relative flex w-full items-center justify-between rounded px-2.5 py-1.5 text-xs font-medium transition-all duration-150 ${
-                    isActive
+                  className={`group relative flex w-full items-center justify-between rounded px-2.5 py-1.5 text-xs font-medium transition-all duration-150 ${isActive
                       ? 'bg-[#246BFD]/15 text-white border border-[#246BFD]/40'
                       : 'text-slate-400 hover:bg-[#161B26] hover:text-white hover:translate-x-0.5 border border-transparent'
-                  }`}
+                    }`}
                   title={!isExpanded ? item.label : undefined}
                 >
                   {isActive && (
@@ -191,6 +204,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       {pendingApprovalsCount}
                     </span>
                   )}
+                  {!collapsed && item.id === 'approvals' && globalPendingApprovalsCount > 0 && (
+                    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-400">
+                      {globalPendingApprovalsCount}
+                    </span>
+                  )}
+                  {!collapsed && item.id === 'root-cause-analysis' && activeAlertsCount > 0 && (
+                    <span className="rounded-full bg-[#2DD4BF]/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#2DD4BF]">
+                      {activeAlertsCount}
+                    </span>
+                  )}
                 </button>
               </React.Fragment>
             );
@@ -200,11 +223,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         {/* Environment Indicator Footer */}
         {!collapsed && (
           <div className="border-t border-[#1E2430] p-3">
-            <div className={`rounded-md border px-2.5 py-2 text-[11px] ${
-              currentEnv.isSimulated
+            <div className={`rounded-md border px-2.5 py-2 text-[11px] ${currentEnv.isSimulated
                 ? 'border-violet-500/30 bg-violet-500/10 text-violet-300'
                 : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-            }`}>
+              }`}>
               <div className="flex items-center justify-between font-semibold">
                 <span>{currentEnv.shortName}</span>
                 <span className="font-mono text-[10px] uppercase">
@@ -266,12 +288,83 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search hosts, incidents, logs..."
-                className="h-7 w-full rounded border border-[#242C3A] bg-[#131822] pl-8 pr-2.5 text-xs text-slate-200 placeholder-slate-500 focus:border-[#246BFD] focus:outline-none"
+                className="h-7 w-full rounded border border-[#242C3A] bg-[#131822] pl-8 pr-6 text-xs text-slate-200 placeholder-slate-500 focus:border-[#246BFD] focus:outline-none"
               />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                  title="Clear search"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+              {searchQuery.trim().length > 0 && (
+                <div className="absolute left-0 mt-1.5 w-80 rounded-lg border border-[#242C3A] bg-[#11151E] p-2 shadow-2xl z-50 space-y-1 max-h-72 overflow-y-auto">
+                  {[
+                    ...incidents
+                      .filter((i) => i.environmentId === activeEnvironment && (i.id.toLowerCase().includes(searchQuery.toLowerCase()) || i.title.toLowerCase().includes(searchQuery.toLowerCase())))
+                      .slice(0, 3)
+                      .map((i) => ({ kind: 'Incident', label: `${i.id}: ${i.title}`, page: 'incidents' as NavPage, incId: i.id })),
+                    ...hosts
+                      .filter((h) => h.environmentId === activeEnvironment && h.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                      .slice(0, 3)
+                      .map((h) => ({ kind: 'Host', label: `${h.name} (${h.ip})`, page: 'infrastructure' as NavPage })),
+                    ...containers
+                      .filter((c) => c.environmentId === activeEnvironment && c.name.toLowerCase().includes(searchQuery.toLowerCase()))
+                      .slice(0, 3)
+                      .map((c) => ({ kind: 'Container', label: c.name, page: 'infrastructure' as NavPage })),
+                    ...logs
+                      .filter((l) => l.environmentId === activeEnvironment && (l.message.toLowerCase().includes(searchQuery.toLowerCase()) || l.service.toLowerCase().includes(searchQuery.toLowerCase())))
+                      .slice(0, 3)
+                      .map((l) => ({ kind: 'Log', label: `${l.service}: ${l.message}`, page: 'logs' as NavPage })),
+                  ].map((res, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => {
+                        if ('incId' in res && typeof res.incId === 'string') setSelectedIncidentId(res.incId);
+                        setActivePage(res.page);
+                        setSearchQuery('');
+                      }}
+                      className="w-full text-left rounded px-2 py-1.5 text-xs hover:bg-[#1B2230] flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate text-slate-200">{res.label}</span>
+                      <span className="shrink-0 font-mono text-[10px] text-[#60A5FA]">{res.kind}</span>
+                    </button>
+                  ))}
+                  {[
+                    ...incidents.filter((i) => i.environmentId === activeEnvironment && (i.id.toLowerCase().includes(searchQuery.toLowerCase()) || i.title.toLowerCase().includes(searchQuery.toLowerCase()))),
+                    ...hosts.filter((h) => h.environmentId === activeEnvironment && h.name.toLowerCase().includes(searchQuery.toLowerCase())),
+                    ...containers.filter((c) => c.environmentId === activeEnvironment && c.name.toLowerCase().includes(searchQuery.toLowerCase())),
+                    ...logs.filter((l) => l.environmentId === activeEnvironment && (l.message.toLowerCase().includes(searchQuery.toLowerCase()) || l.service.toLowerCase().includes(searchQuery.toLowerCase()))),
+                  ].length === 0 && (
+                      <div className="py-3 text-center text-xs text-slate-500">No matches in {currentEnv.shortName}</div>
+                    )}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Quick Navbar Shortcut: Root Cause Analysis */}
+            <button
+              type="button"
+              onClick={() => setActivePage('root-cause-analysis')}
+              className={`inline-flex h-7 items-center gap-1.5 rounded border px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${activePage === 'root-cause-analysis'
+                  ? 'border-[#2DD4BF]/50 bg-[#2DD4BF]/15 text-[#2DD4BF]'
+                  : 'border-[#242C3A] bg-[#131822] text-slate-200 hover:border-[#2DD4BF]/40 hover:text-[#2DD4BF]'
+                }`}
+              title="Open Intelligent Root Cause Analysis"
+            >
+              <BrainCircuit className="h-3.5 w-3.5 text-[#2DD4BF]" />
+              <span>Root Cause Analysis</span>
+              {activeAlertsCount > 0 && (
+                <span className="rounded-full bg-[#2DD4BF]/20 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-[#2DD4BF]">
+                  {activeAlertsCount}
+                </span>
+              )}
+            </button>
+
             {/* Global Time-Range Selector */}
             <select
               value={globalTimeRange}
@@ -287,7 +380,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </select>
 
             <button
-              onClick={() => setGlobalTimeRange(globalTimeRange)}
+              onClick={() => {
+                if (shopStatus === 'Connected' || shopStatus === 'Connection failed') {
+                  testShoppingConnection();
+                } else {
+                  setGlobalTimeRange(globalTimeRange);
+                }
+              }}
               className="hidden sm:flex h-7 w-7 items-center justify-center rounded border border-[#242C3A] bg-[#131822] text-slate-400 hover:text-white shrink-0"
               title="Refresh telemetry"
             >
@@ -297,9 +396,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             {/* Live Connection Indicator */}
             <div className="hidden sm:flex h-7 items-center gap-1.5 rounded border border-[#1E2430] bg-[#11151E] px-2.5 text-[11px] whitespace-nowrap shrink-0">
               <span
-                className={`h-2 w-2 rounded-full shrink-0 ${
-                  currentEnv.isSimulated ? 'bg-violet-400' : 'bg-emerald-400'
-                }`}
+                className={`h-2 w-2 rounded-full shrink-0 ${currentEnv.isSimulated ? 'bg-violet-400' : 'bg-emerald-400'
+                  }`}
               />
               <span className="font-mono text-slate-300">
                 {currentEnv.isSimulated ? 'SIMULATED' : 'LIVE'}

@@ -13,9 +13,11 @@ import {
   Server,
   ShieldCheck,
 } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { DEFAULT_MONOLITH_CONFIG, useSentinel } from '../context/sentinelHooks';
 import { ENVIRONMENTS } from '../data/mockData';
 import { HealthBadge, SeverityBadge } from '../components/StatusBadge';
+import { AnomalyDetectionPanel } from '../components/AnomalyDetectionPanel';
+import { useAdaption } from '../context/adaptionHooks';
 
 export const CommandCenter: React.FC = () => {
   const {
@@ -24,13 +26,22 @@ export const CommandCenter: React.FC = () => {
     containers,
     applications,
     incidents,
+    recoveryActions,
     liveEvents,
     setActivePage,
     setSelectedIncidentId,
     canRunSimulation,
+    shopUrl,
+    shopApiKey,
+    shopStatus,
+    liveShopData,
   } = useSentinel();
 
   const [timeRange, setTimeRange] = useState<'15m' | '1h' | '6h' | '24h'>('1h');
+  const { runLiveInference, modelRegistry } = useAdaption();
+  const approvedAnomalyModel = modelRegistry.find((m) => m.purpose === 'anomaly' && m.approvalStatus === 'Approved');
+  const [anomalyScanResult, setAnomalyScanResult] = useState<string | null>(null);
+  const [scanningAnomaly, setScanningAnomaly] = useState(false);
 
   const envInfo = ENVIRONMENTS.find((e) => e.id === activeEnvironment)!;
   const envHosts = hosts.filter((h) => h.environmentId === activeEnvironment);
@@ -163,6 +174,51 @@ export const CommandCenter: React.FC = () => {
         </div>
       </div>
 
+      {/* Live Shopping Website Telemetry Banner */}
+      {liveShopData && (
+        <div
+          className={`sentinel-panel p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+            shopStatus === 'Connected' && liveShopData.status === 'healthy'
+              ? 'border-emerald-500/40 bg-emerald-950/15'
+              : 'border-rose-500/50 bg-rose-950/20'
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <span
+              className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                shopStatus === 'Connected'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-rose-500/20 text-rose-300'
+              }`}
+            >
+              LIVE HTTP TELEMETRY (5s POLL)
+            </span>
+            <span className="text-xs font-semibold text-white font-mono">
+              {liveShopData.service} <span className="text-slate-400">v{liveShopData.version}</span>
+            </span>
+            <HealthBadge status={shopStatus === 'Connected' && liveShopData.status === 'healthy' ? 'healthy' : 'critical'} />
+          </div>
+          <div className="flex flex-wrap items-center gap-4 font-mono text-xs text-slate-300">
+            <span>Latency: <strong className="text-white">{liveShopData.latencyMs} ms</strong></span>
+            <span>Errors: <strong className="text-white">{liveShopData.errorRatePct}%</strong></span>
+            {liveShopData.rps !== undefined && <span>RPS: <strong className="text-white">{liveShopData.rps}</strong></span>}
+            {liveShopData.cpuPct !== undefined && <span>CPU: <strong className="text-white">{liveShopData.cpuPct}%</strong></span>}
+            {liveShopData.memoryPct !== undefined && <span>Mem: <strong className="text-white">{liveShopData.memoryPct}%</strong></span>}
+            {liveShopData.cartCount !== undefined && <span>Carts: <strong className="text-white">{liveShopData.cartCount}</strong></span>}
+            {liveShopData.ordersCount !== undefined && <span>Orders: <strong className="text-white">{liveShopData.ordersCount}</strong></span>}
+            {liveShopData.dbStatus && <span>DB: <strong className="text-white">{liveShopData.dbStatus}</strong></span>}
+            {liveShopData.replicas !== undefined && (
+              <span>
+                Replicas: <strong className="text-[#2DD4BF]">{liveShopData.replicas}/{liveShopData.maxReplicas ?? 5}</strong>
+              </span>
+            )}
+            <span className="text-indigo-300">{shopUrl}</span>
+            <span className="text-amber-300">Key: {shopApiKey || DEFAULT_MONOLITH_CONFIG.sentinelKey}</span>
+            <span className="text-slate-400">Last polled: {liveShopData.lastPolledAt}</span>
+          </div>
+        </div>
+      )}
+
       {/* Primary Health KPIs */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {kpis.map((kpi) => {
@@ -196,13 +252,38 @@ export const CommandCenter: React.FC = () => {
               <Bot className="h-4 w-4 text-indigo-400" />
               <h2 className="text-sm font-semibold text-white">Sentinel Intelligence</h2>
             </div>
-            <button
-              onClick={() => setActivePage('ai-investigation')}
-              className="text-xs text-indigo-400 hover:text-indigo-300"
-            >
-              Open Investigation Workspace →
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                disabled={scanningAnomaly}
+                onClick={async () => {
+                  setScanningAnomaly(true);
+                  const telemetry = liveShopData
+                    ? `Live Shopping API ${liveShopData.service}: status=${liveShopData.status}, latencyMs=${liveShopData.latencyMs}, errorRatePct=${liveShopData.errorRatePct}, cpuPct=${liveShopData.cpuPct ?? 'n/a'}, memoryPct=${liveShopData.memoryPct ?? 'n/a'}`
+                    : `Environment ${envInfo.name}: avgCpu=${avgCpu}%, avgMem=${avgMem}%, activeIncidents=${activeIncidents.length}`;
+                  const res = await runLiveInference(
+                    'anomaly',
+                    `Analyze this telemetry snapshot for operational anomalies in 2 concise sentences: ${telemetry}`
+                  );
+                  setAnomalyScanResult(res.ok ? `[${res.modelUsed}] ${res.text}` : `Anomaly Model Notice: ${res.error}`);
+                  setScanningAnomaly(false);
+                }}
+                className="rounded border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+              >
+                {scanningAnomaly ? 'Scanning...' : approvedAnomalyModel ? 'Run Adaption Anomaly Scan' : 'Anomaly Scan (Needs Approval)'}
+              </button>
+              <button
+                onClick={() => setActivePage('ai-investigation')}
+                className="text-xs text-indigo-400 hover:text-indigo-300"
+              >
+                Open Investigation Workspace →
+              </button>
+            </div>
           </div>
+          {anomalyScanResult && (
+            <div className="mt-3 rounded border border-violet-500/30 bg-violet-950/20 p-2.5 text-xs font-mono text-violet-100">
+              {anomalyScanResult}
+            </div>
+          )}
           <div className="mt-3 space-y-2.5">
             {insights.map((ins, i) => (
               <div
@@ -277,6 +358,9 @@ export const CommandCenter: React.FC = () => {
       </div>
 
       {/* Infrastructure Health & Live Operational Activity */}
+      {/* Intelligent AI Anomaly Detection & Live Alerts */}
+      <AnomalyDetectionPanel />
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Infrastructure Health */}
         <div className="sentinel-panel p-4">
@@ -330,27 +414,83 @@ export const CommandCenter: React.FC = () => {
         {/* Live Operational Activity */}
         <div className="sentinel-panel p-4">
           <div className="flex items-center justify-between border-b border-[#1E2430] pb-3">
-            <h2 className="text-sm font-semibold text-white">Live Operational Activity</h2>
-            <span className="font-mono text-[10px] text-slate-400">{envEvents.length} events</span>
+            <h2 className="text-sm font-semibold text-white">Recommended & Executed Recoveries</h2>
+            <button
+              onClick={() => setActivePage('recovery')}
+              className="text-xs text-indigo-400 hover:text-indigo-300"
+            >
+              Open Recovery Center →
+            </button>
           </div>
           <div className="mt-3 max-h-60 overflow-y-auto space-y-2">
-            {envEvents.map((ev) => (
-              <button
-                key={ev.id}
-                onClick={() => setActivePage(ev.targetPage)}
-                className="flex w-full items-start justify-between gap-3 rounded-md border border-[#1E2430] bg-[#0B0E14] p-2.5 text-left hover:border-indigo-500/40"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <SeverityBadge severity={ev.severity} />
-                    <span className="font-mono text-[11px] text-slate-300">{ev.service}</span>
+            {recoveryActions
+              .filter((r) => r.environmentId === activeEnvironment)
+              .slice(0, 5)
+              .map((rec) => (
+                <button
+                  key={rec.id}
+                  onClick={() => setActivePage('recovery')}
+                  className="flex w-full items-start justify-between gap-3 rounded-md border border-[#1E2430] bg-[#0B0E14] p-2.5 text-left hover:border-indigo-500/40"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 font-mono text-[10px]">
+                      <span className="text-indigo-300">{rec.id}</span>
+                      <span className="text-slate-400">• {rec.targetResource}</span>
+                    </div>
+                    <p className="text-xs font-medium text-slate-200 truncate">{rec.name}</p>
                   </div>
-                  <p className="text-xs text-slate-200">{ev.description}</p>
-                </div>
-                <span className="shrink-0 font-mono text-[10px] text-slate-500">{ev.timestamp}</span>
-              </button>
-            ))}
+                  <div className="shrink-0 text-right font-mono text-[10px]">
+                    <div
+                      className={
+                        rec.verificationStatus === 'passed'
+                          ? 'text-emerald-400'
+                          : rec.verificationStatus === 'failed'
+                          ? 'text-rose-400'
+                          : 'text-amber-300'
+                      }
+                    >
+                      {rec.executionStatus === 'completed'
+                        ? `VERIFIED: ${rec.verificationStatus.toUpperCase()}`
+                        : rec.approvalStatus.toUpperCase()}
+                    </div>
+                  </div>
+                </button>
+              ))}
           </div>
+        </div>
+      </div>
+
+      {/* Full Incident Timelines & Operational Activity Footer */}
+      <div className="sentinel-panel p-4">
+        <div className="flex items-center justify-between border-b border-[#1E2430] pb-3">
+          <h2 className="text-sm font-semibold text-white">Live Operational Activity</h2>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setActivePage('change-history')}
+              className="text-xs text-[#2DD4BF] hover:underline"
+            >
+              Incident Timelines & Recovery Reports →
+            </button>
+            <span className="font-mono text-[10px] text-slate-400">{envEvents.length} events</span>
+          </div>
+        </div>
+        <div className="mt-3 max-h-48 overflow-y-auto space-y-2">
+          {envEvents.slice(0, 6).map((ev) => (
+            <button
+              key={ev.id}
+              onClick={() => setActivePage(ev.targetPage)}
+              className="flex w-full items-start justify-between gap-3 rounded-md border border-[#1E2430] bg-[#0B0E14] p-2.5 text-left hover:border-indigo-500/40"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <SeverityBadge severity={ev.severity} />
+                  <span className="font-mono text-[11px] text-slate-300">{ev.service}</span>
+                </div>
+                <p className="text-xs text-slate-200">{ev.description}</p>
+              </div>
+              <span className="shrink-0 font-mono text-[10px] text-slate-500">{ev.timestamp}</span>
+            </button>
+          ))}
         </div>
       </div>
     </div>

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Bot, CheckCircle2, Clock, ShieldAlert } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { Bot, CheckCircle2, Clock, ShieldAlert, Sparkles } from 'lucide-react';
+import { useSentinel } from '../context/sentinelHooks';
 import { SeverityBadge } from '../components/StatusBadge';
+import { StructuredRCACard, TelemetryTestModal, type StructuredAnalysis } from '../components/StructuredRCACard';
 import type { IncidentStatus } from '../types/sentinel';
 
 const LIFECYCLE_STATES: IncidentStatus[] = [
@@ -18,7 +19,7 @@ const LIFECYCLE_STATES: IncidentStatus[] = [
   'Cancelled',
 ];
 
-export const IncidentManagement: React.FC = () => {
+export const IncidentManagement: React.FC<{ mode?: 'problems' | 'incidents' }> = ({ mode = 'incidents' }) => {
   const {
     activeEnvironment,
     incidents,
@@ -26,15 +27,61 @@ export const IncidentManagement: React.FC = () => {
     setSelectedIncidentId,
     transitionIncident,
     setActivePage,
+    logs,
+    liveShopData,
+    registerAiDiagnosis,
   } = useSentinel();
 
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [transitionError, setTransitionError] = useState<string | null>(null);
+  const [analyzingAi, setAnalyzingAi] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [structuredAnalysis, setStructuredAnalysis] = useState<StructuredAnalysis | null>(null);
+  const [showTestModal, setShowTestModal] = useState(false);
+
+  const runStructuredAnalyze = async (inc: NonNullable<typeof selected>) => {
+    setAnalyzingAi(true);
+    setAiError(null);
+    try {
+      const relevantLogs = logs
+        .filter((l) => l.incidentId === inc.id || inc.affectedServices.includes(l.service))
+        .slice(0, 8)
+        .map((l) => `${l.timestamp} [${l.severity}] ${l.service}: ${l.message}`);
+      const res = await fetch('http://localhost:4100/api/ai/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          incidentId: inc.id,
+          serviceName: inc.affectedServices.join(', '),
+          environment: inc.environmentId,
+          description: `${inc.title} — ${inc.businessImpact}`,
+          metrics: {
+            CPU_LOAD: liveShopData?.cpuPct ? `${liveShopData.cpuPct}%` : '76%',
+            MEMORY_LOAD: liveShopData?.memoryPct ? `${liveShopData.memoryPct}%` : '82%',
+            DELAY: liveShopData?.latencyMs ? `${liveShopData.latencyMs}ms` : '410ms',
+            errorRatePct: liveShopData?.errorRatePct ? `${liveShopData.errorRatePct}%` : '1.42%',
+          },
+          logs: relevantLogs.length > 0 ? relevantLogs : inc.hypotheses.flatMap((h) => h.evidence),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setAiError(data.error || `HTTP ${res.status}`);
+      } else {
+        registerAiDiagnosis({ analysis: data.analysis, environmentId: inc.environmentId });
+        setStructuredAnalysis(data.analysis);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Failed to reach Sentinel AI backend (:4100)');
+    } finally {
+      setAnalyzingAi(false);
+    }
+  };
 
   const envIncidents = incidents.filter(
     (i) => i.environmentId === activeEnvironment && (statusFilter === 'all' || i.status === statusFilter)
   );
-  const selected = incidents.find((i) => i.id === selectedIncidentId) ?? envIncidents[0] ?? null;
+  const selected = envIncidents.find((i) => i.id === selectedIncidentId) ?? envIncidents[0] ?? null;
 
   const handleTransition = (next: IncidentStatus) => {
     if (!selected) return;
@@ -50,9 +97,13 @@ export const IncidentManagement: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-lg font-semibold text-white">Incident Management</h1>
+          <h1 className="text-lg font-semibold text-white">
+            {mode === 'problems' ? 'Detected Problems' : 'Incident Management'}
+          </h1>
           <p className="text-xs text-slate-400">
-            Structured incident lifecycle, responder accountability, and verification-gated resolution.
+            {mode === 'problems'
+              ? 'Active operational problems, severity classification, and root-cause drill-down.'
+              : 'Structured incident lifecycle, responder accountability, and verification-gated resolution.'}
           </p>
         </div>
 
@@ -98,6 +149,8 @@ export const IncidentManagement: React.FC = () => {
                   onClick={() => {
                     setSelectedIncidentId(inc.id);
                     setTransitionError(null);
+                    setStructuredAnalysis(null);
+                    setAiError(null);
                   }}
                   className={`cursor-pointer transition-colors ${
                     selected?.id === inc.id ? 'bg-indigo-500/10' : 'hover:bg-[#131822]'
@@ -201,9 +254,17 @@ export const IncidentManagement: React.FC = () => {
 
           {/* Right: AI Investigation & Actions */}
           <div className="sentinel-panel p-4 lg:col-span-4 space-y-3">
-            <div className="flex items-center gap-2 border-b border-[#1E2430] pb-2">
-              <Bot className="h-4 w-4 text-indigo-400" />
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">AI Root-Cause Summary</h3>
+            <div className="flex items-center justify-between border-b border-[#1E2430] pb-2">
+              <div className="flex items-center gap-2">
+                <Bot className="h-4 w-4 text-indigo-400" />
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">AI Root-Cause Summary</h3>
+              </div>
+              <button
+                onClick={() => setShowTestModal(true)}
+                className="text-[11px] font-mono text-[#60A5FA] hover:underline"
+              >
+                Test Telemetry
+              </button>
             </div>
             <div className="rounded border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-slate-200">
               <div className="flex items-center justify-between font-mono text-[11px] text-indigo-300 mb-1">
@@ -212,6 +273,29 @@ export const IncidentManagement: React.FC = () => {
               </div>
               <p>{selected.probableRootCause}</p>
             </div>
+
+            <button
+              disabled={analyzingAi}
+              onClick={() => runStructuredAnalyze(selected)}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded bg-[#246BFD] py-2 text-xs font-medium text-white hover:bg-[#1D5AE0] disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {analyzingAi ? 'Analyzing with Sentinel AI (Adaption)...' : 'Analyze with Sentinel AI (Adaption)'}
+            </button>
+
+            {aiError && (
+              <div className="rounded border border-rose-500/40 bg-rose-500/10 p-2 text-[11px] text-rose-300">
+                {aiError}
+              </div>
+            )}
+
+            {structuredAnalysis && (
+              <StructuredRCACard
+                analysis={structuredAnalysis}
+                onApproved={(updated) => setStructuredAnalysis(updated)}
+              />
+            )}
+
             <div className="flex gap-2">
               <button
                 onClick={() => setActivePage('ai-investigation')}
@@ -230,6 +314,12 @@ export const IncidentManagement: React.FC = () => {
           </div>
         </div>
       )}
+
+      <TelemetryTestModal
+        open={showTestModal}
+        onClose={() => setShowTestModal(false)}
+        onAnalyzed={(a) => setStructuredAnalysis(a)}
+      />
     </div>
   );
 };

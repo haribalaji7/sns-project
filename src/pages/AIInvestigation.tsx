@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Bot, Send, ShieldCheck } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { Bot, Send, ShieldCheck, Sparkles } from 'lucide-react';
+import { useSentinel } from '../context/sentinelHooks';
+import { StructuredRCACard, TelemetryTestModal, type StructuredAnalysis } from '../components/StructuredRCACard';
 
 const SUGGESTED_QUESTIONS = [
   'Why did this incident happen?',
@@ -10,28 +11,65 @@ const SUGGESTED_QUESTIONS = [
 ];
 
 export const AIInvestigation: React.FC = () => {
-  const { activeEnvironment, incidents, selectedIncidentId, setActivePage } = useSentinel();
+  const { activeEnvironment, incidents, selectedIncidentId, setActivePage, proposeContainerRestart, canExecuteRecovery, logs, liveShopData, registerAiDiagnosis } = useSentinel();
+  const [structuredAnalysis, setStructuredAnalysis] = useState<StructuredAnalysis | null>(null);
+  const [liveRcaError, setLiveRcaError] = useState<string | null>(null);
+  const [runningRca, setRunningRca] = useState(false);
+  const [showTestModal, setShowTestModal] = useState(false);
   const envIncidents = incidents.filter((i) => i.environmentId === activeEnvironment);
   const incident = incidents.find((i) => i.id === selectedIncidentId) ?? envIncidents[0] ?? null;
 
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([]);
   const [input, setInput] = useState('');
+  const [askingBot, setAskingBot] = useState(false);
 
-  const askQuestion = (q: string) => {
-    if (!q.trim() || !incident) return;
-    const lower = q.toLowerCase();
-    let answer = `Based on available telemetry for ${incident.id}, the probable root cause is: ${incident.probableRootCause} (Confidence: ${incident.aiConfidencePct}%).`;
-    if (lower.includes('changed')) {
-      answer = `Confirmed deployment/event correlation: ${
-        incident.hypotheses[0]?.evidence.join(' | ') || 'No recent deployment changes recorded in telemetry.'
-      }`;
-    } else if (lower.includes('safest') || lower.includes('recovery')) {
-      answer = `Recommended allowlisted action: Review and approve the pending recovery in Recovery Center, followed by automated post-action verification.`;
-    } else if (lower.includes('root cause') || lower.includes('which service')) {
-      answer = `Primary affected service: ${incident.affectedServices.join(', ')}. Confidence is ${incident.aiConfidencePct}% — not absolute certainty; verify in Recovery Center.`;
-    }
-    setMessages((prev) => [...prev, { role: 'user', text: q }, { role: 'assistant', text: answer }]);
+  const askQuestion = async (q: string) => {
+    if (!q.trim() || !incident || askingBot) return;
+    const question = q.trim();
+    setMessages((prev) => [...prev, { role: 'user', text: question }]);
     setInput('');
+    setAskingBot(true);
+
+    const evidenceText = incident.hypotheses.flatMap((h) => h.evidence).join(' | ') || 'No hypothesis evidence recorded.';
+    const relatedLogs = logs
+      .filter((l) => l.incidentId === incident.id || incident.affectedServices.includes(l.service))
+      .slice(0, 6)
+      .map((l) => `${l.timestamp} [${l.severity}] ${l.service}: ${l.message}`)
+      .join('\n');
+
+    const prompt = [
+      `You are Sentinel AI Investigation Assistant. Answer concisely using ONLY the supplied evidence; explicitly state if evidence is missing.`,
+      `Incident: ${incident.id} — ${incident.title} (${incident.severity}, status=${incident.status})`,
+      `Affected Services: ${incident.affectedServices.join(', ')}`,
+      `Business Impact: ${incident.businessImpact}`,
+      `Probable Root Cause (${incident.aiConfidencePct}%): ${incident.probableRootCause}`,
+      `Evidence: ${evidenceText}`,
+      relatedLogs ? `Logs:\n${relatedLogs}` : 'Logs: none',
+      `User Question: ${question}`,
+    ].join('\n');
+
+    try {
+      const res = await fetch('http://localhost:4100/api/adaption/responses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'deepseek-v4-flash', input: prompt }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const answer =
+        data.output_text ||
+        data.output?.find((o: any) => o.type === 'message')?.content?.[0]?.text ||
+        'No response text returned.';
+      setMessages((prev) => [...prev, { role: 'assistant', text: answer.trim() }]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Adaption backend unreachable';
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: `Live Adaption AI unavailable (${msg}). Ensure npm run ops-agent is running.` },
+      ]);
+    } finally {
+      setAskingBot(false);
+    }
   };
 
   if (!incident) {
@@ -51,14 +89,97 @@ export const AIInvestigation: React.FC = () => {
             Evidence-backed causal analysis for <span className="font-mono text-indigo-300">{incident.id}</span>.
           </p>
         </div>
-        <button
-          onClick={() => setActivePage('recovery')}
-          className="inline-flex items-center gap-1.5 rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
-        >
-          <ShieldCheck className="h-3.5 w-3.5" />
-          Proceed to Recovery Center
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            disabled={runningRca}
+            onClick={async () => {
+              setRunningRca(true);
+              setLiveRcaError(null);
+              try {
+                const relevantLogs = logs
+                  .filter((l) => l.incidentId === incident.id || incident.affectedServices.includes(l.service))
+                  .slice(0, 8)
+                  .map((l) => `${l.timestamp} [${l.severity}] ${l.service}: ${l.message}`);
+                const res = await fetch('http://localhost:4100/api/ai/analyze', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    incidentId: incident.id,
+                    serviceName: incident.affectedServices.join(', '),
+                    environment: incident.environmentId,
+                    description: `${incident.title} — ${incident.businessImpact}`,
+                    metrics: {
+                      CPU_LOAD: liveShopData?.cpuPct ? `${liveShopData.cpuPct}%` : '76%',
+                      MEMORY_LOAD: liveShopData?.memoryPct ? `${liveShopData.memoryPct}%` : '82%',
+                      DELAY: liveShopData?.latencyMs ? `${liveShopData.latencyMs}ms` : '410ms',
+                      errorRatePct: liveShopData?.errorRatePct ? `${liveShopData.errorRatePct}%` : '1.42%',
+                    },
+                    logs: relevantLogs.length > 0 ? relevantLogs : incident.hypotheses.flatMap((h) => h.evidence),
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) {
+                  setLiveRcaError(data.error || `HTTP ${res.status}`);
+                } else {
+                  registerAiDiagnosis({ analysis: data.analysis, environmentId: incident.environmentId });
+                  setStructuredAnalysis(data.analysis);
+                }
+              } catch (err) {
+                setLiveRcaError(err instanceof Error ? err.message : 'Failed to reach Sentinel AI backend (:4100)');
+              } finally {
+                setRunningRca(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded bg-[#246BFD] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1D5AE0] disabled:opacity-40"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {runningRca ? 'Analyzing with Sentinel AI...' : 'Analyze with Sentinel AI (Adaption)'}
+          </button>
+          <button
+            onClick={() => setShowTestModal(true)}
+            className="rounded border border-[#242C3A] bg-[#131822] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#246BFD]"
+          >
+            Test Sample Telemetry
+          </button>
+          {canExecuteRecovery && (
+            <button
+              onClick={() => {
+                proposeContainerRestart('monolith-api', `AI RCA proposed allowlisted restart for ${incident.id}`);
+                setActivePage('recovery');
+              }}
+              className="inline-flex items-center gap-1.5 rounded border border-[#246BFD]/40 bg-[#246BFD]/15 px-3 py-1.5 text-xs font-medium text-[#60A5FA] hover:bg-[#246BFD]/25"
+            >
+              Propose Restart: monolith-api
+            </button>
+          )}
+          <button
+            onClick={() => setActivePage('recovery')}
+            className="inline-flex items-center gap-1.5 rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Proceed to Recovery Center
+          </button>
+        </div>
       </div>
+
+      {liveRcaError && (
+        <div className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">
+          {liveRcaError}
+        </div>
+      )}
+
+      {structuredAnalysis && (
+        <StructuredRCACard
+          analysis={structuredAnalysis}
+          onApproved={(updated) => setStructuredAnalysis(updated)}
+        />
+      )}
+
+      <TelemetryTestModal
+        open={showTestModal}
+        onClose={() => setShowTestModal(false)}
+        onAnalyzed={(a) => setStructuredAnalysis(a)}
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left: Structured RCA */}
@@ -129,7 +250,7 @@ export const AIInvestigation: React.FC = () => {
             {messages.map((m, i) => (
               <div
                 key={i}
-                className={`rounded-md p-2.5 text-xs ${
+                className={`rounded-md p-2.5 text-xs whitespace-pre-wrap ${
                   m.role === 'user'
                     ? 'ml-6 bg-indigo-600/20 border border-indigo-500/30 text-indigo-100'
                     : 'mr-6 bg-[#0B0E14] border border-[#1E2430] text-slate-200'
@@ -138,6 +259,11 @@ export const AIInvestigation: React.FC = () => {
                 {m.text}
               </div>
             ))}
+            {askingBot && (
+              <div className="mr-6 rounded-md border border-[#1E2430] bg-[#0B0E14] p-2.5 text-xs font-mono text-slate-400">
+                Thinking with Adaption AI...
+              </div>
+            )}
           </div>
 
           <form

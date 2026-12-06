@@ -1,20 +1,67 @@
-import React, { useState } from 'react';
-import { AlertTriangle, Boxes, CheckCircle2, Lock, Server, ShieldAlert } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, Boxes, CheckCircle2, Lock, RefreshCw, Server, ShieldAlert } from 'lucide-react';
+import { useSentinel } from '../context/sentinelHooks';
 import { HealthBadge } from '../components/StatusBadge';
+import type { K8sCluster, K8sEvent, K8sNode, K8sPod, K8sWorkload } from '../types/sentinel';
 
 type K8sTab = 'overview' | 'clusters' | 'nodes' | 'pods' | 'workloads' | 'events' | 'recommendations' | 'permissions';
 
 export const KubernetesWorkspace: React.FC = () => {
-  const { activeEnvironment, k8sClusters, k8sNodes, k8sPods, k8sWorkloads, k8sEvents, setActivePage } = useSentinel();
-  const [tab, setTab] = useState<K8sTab>('overview');
+  const { activeEnvironment, k8sClusters, k8sNodes, k8sPods, k8sWorkloads, k8sEvents, setActivePage, activeTab, setActiveTab } = useSentinel();
+  const validTabs: K8sTab[] = ['overview', 'clusters', 'nodes', 'pods', 'workloads', 'events', 'recommendations', 'permissions'];
+  const tab: K8sTab = validTabs.includes(activeTab as K8sTab) ? (activeTab as K8sTab) : 'overview';
+  const setTab = (t: K8sTab) => setActiveTab(t);
 
-  const envClusters = k8sClusters.filter((c) => c.environmentId === activeEnvironment);
-  const clusterIds = new Set(envClusters.map((c) => c.id));
-  const envNodes = k8sNodes.filter((n) => clusterIds.has(n.clusterId));
-  const envPods = k8sPods.filter((p) => clusterIds.has(p.clusterId));
-  const envWorkloads = k8sWorkloads.filter((w) => clusterIds.has(w.clusterId));
-  const envEvents = k8sEvents.filter((e) => clusterIds.has(e.clusterId));
+  const [liveK8s, setLiveK8s] = useState<{
+    connected: boolean;
+    error?: string;
+    cluster?: K8sCluster;
+    nodes?: K8sNode[];
+    pods?: K8sPod[];
+    workloads?: K8sWorkload[];
+    events?: K8sEvent[];
+  } | null>(null);
+
+  const syncLiveK8s = async () => {
+    try {
+      const res = await fetch('http://localhost:4100/api/agent/k8s');
+      if (res.ok) setLiveK8s(await res.json());
+    } catch {
+      setLiveK8s({ connected: false, error: 'Ops Agent offline' });
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    fetch('http://localhost:4100/api/agent/k8s')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d) setLiveK8s(d);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allClusters = liveK8s?.connected && liveK8s.cluster ? [liveK8s.cluster, ...k8sClusters] : k8sClusters;
+  const allNodes = liveK8s?.connected && liveK8s.nodes ? [...liveK8s.nodes, ...k8sNodes] : k8sNodes;
+  const allPods = liveK8s?.connected && liveK8s.pods ? [...liveK8s.pods, ...k8sPods] : k8sPods;
+  const allWorkloads = liveK8s?.connected && liveK8s.workloads ? [...liveK8s.workloads, ...k8sWorkloads] : k8sWorkloads;
+  const allEvents = liveK8s?.connected && liveK8s.events ? [...liveK8s.events, ...k8sEvents] : k8sEvents;
+
+  const [selectedClusterId, setSelectedClusterId] = useState<string>('all');
+
+  const envClusters = allClusters.filter((c) => c.environmentId === activeEnvironment);
+  const clusterIds = new Set(
+    selectedClusterId === 'all'
+      ? envClusters.map((c) => c.id)
+      : envClusters.filter((c) => c.id === selectedClusterId).map((c) => c.id)
+  );
+  const envNodes = allNodes.filter((n) => clusterIds.has(n.clusterId));
+  const envPods = allPods.filter((p) => clusterIds.has(p.clusterId));
+  const envWorkloads = allWorkloads.filter((w) => clusterIds.has(w.clusterId));
+  const envEvents = allEvents.filter((e) => clusterIds.has(e.clusterId));
 
   const tabs: { id: K8sTab; label: string }[] = [
     { id: 'overview', label: 'Overview' },
@@ -38,6 +85,35 @@ export const KubernetesWorkspace: React.FC = () => {
           <p className="text-xs text-slate-400">
             Cluster health, nodes, pods, workloads, events, and RBAC permission diagnostics.
           </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedClusterId}
+            onChange={(e) => setSelectedClusterId(e.target.value)}
+            className="rounded border border-[#242C3A] bg-[#131822] px-2.5 py-1 text-xs text-slate-200"
+          >
+            <option value="all">All Clusters ({envClusters.length})</option>
+            {envClusters.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <span
+            className={`rounded border px-2.5 py-1 font-mono text-[10px] ${
+              liveK8s?.connected
+                ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-400'
+                : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+            }`}
+          >
+            {liveK8s?.connected ? `LIVE CLUSTER: ${liveK8s.cluster?.name}` : 'LOCAL K8S NOT ENABLED (SHOWING DEMO)'}
+          </span>
+          <button
+            onClick={syncLiveK8s}
+            className="inline-flex items-center gap-1.5 rounded border border-[#242C3A] bg-[#131822] px-2.5 py-1 text-xs text-slate-200 hover:border-[#246BFD]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Sync Live Cluster
+          </button>
         </div>
       </div>
 
@@ -261,15 +337,53 @@ export const KubernetesWorkspace: React.FC = () => {
 
       {tab === 'recommendations' && (
         <div className="sentinel-panel p-4 space-y-3">
-          <div className="rounded border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
-            <div className="flex items-center gap-2 font-semibold text-amber-300">
-              <AlertTriangle className="h-4 w-4" />
-              Readiness Probe Timeouts on checkout-api
-            </div>
-            <p className="mt-1 text-slate-300">
-              4 Warning events observed in the last 15m. Correlated with postgres-orders-primary connection pool saturation.
-            </p>
-          </div>
+          {envPods
+            .filter((p) => p.restarts > 0 || p.status !== 'Running')
+            .map((p) => (
+              <div key={p.id} className="rounded border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-amber-300">
+                  <AlertTriangle className="h-4 w-4" />
+                  Pod {p.name} ({p.namespace}) — Status: {p.status}, Restarts: {p.restarts}
+                </div>
+                <p className="mt-1 text-slate-300">
+                  Owner workload <code className="font-mono">{p.ownerWorkload}</code> experienced container restarts. Inspect pod logs and events before authorizing a workload restart.
+                </p>
+              </div>
+            ))}
+          {envWorkloads
+            .filter((w) => w.availableReplicas < w.desiredReplicas)
+            .map((w) => (
+              <div key={w.id} className="rounded border border-rose-500/40 bg-rose-500/10 p-3 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-rose-300">
+                  <AlertTriangle className="h-4 w-4" />
+                  Unhealthy Deployment: {w.name} ({w.availableReplicas}/{w.desiredReplicas} ready)
+                </div>
+                <p className="mt-1 text-slate-300">
+                  Desired replicas exceed available replicas in namespace <code className="font-mono">{w.namespace}</code>.
+                </p>
+              </div>
+            ))}
+          {envClusters
+            .filter((c) => c.missingPermissions.length > 0)
+            .map((c) => (
+              <div key={c.id} className="rounded border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-amber-300">
+                  <Lock className="h-4 w-4" />
+                  Missing Monitoring Permissions on {c.name}
+                </div>
+                <p className="mt-1 text-slate-300 font-mono text-[11px]">
+                  {c.missingPermissions.join(' · ')}
+                </p>
+              </div>
+            ))}
+          {envPods.every((p) => p.restarts === 0 && p.status === 'Running') &&
+            envWorkloads.every((w) => w.availableReplicas >= w.desiredReplicas) &&
+            envClusters.every((c) => c.missingPermissions.length === 0) && (
+              <div className="flex items-center gap-2 text-xs text-emerald-400">
+                <CheckCircle2 className="h-4 w-4" />
+                No pod restarts, unavailable deployments, or missing RBAC permissions detected in the selected cluster filter.
+              </div>
+            )}
         </div>
       )}
 

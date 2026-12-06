@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Plus, Sliders } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { useSentinel } from '../context/sentinelHooks';
 import { SeverityBadge } from '../components/StatusBadge';
 
-export const AutomationPolicies: React.FC = () => {
+export const AutomationPolicies: React.FC<{ mode?: 'policies' | 'notifications' }> = ({ mode = 'policies' }) => {
   const { policies, togglePolicy, addPolicy, canManagePolicies } = useSentinel();
   const [showBuilder, setShowBuilder] = useState(false);
   const [name, setName] = useState('');
@@ -34,9 +34,13 @@ export const AutomationPolicies: React.FC = () => {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lg font-semibold text-white">Automation Policies</h1>
+          <h1 className="text-lg font-semibold text-white">
+            {mode === 'notifications' ? 'Notification Channels & Policies' : 'Automation Policies'}
+          </h1>
           <p className="text-xs text-slate-400">
-            Define IF / THEN / VERIFY / ESCALATE rules with cooldowns and approval gates.
+            {mode === 'notifications'
+              ? 'Configure alert routing, escalation webhooks, and incident notification policies.'
+              : 'Define IF / THEN / VERIFY / ESCALATE rules with cooldowns and approval gates.'}
           </p>
         </div>
         <button

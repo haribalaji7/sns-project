@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Maximize2, ZoomIn, ZoomOut, X } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { useSentinel } from '../context/sentinelHooks';
 import { HealthBadge } from '../components/StatusBadge';
 import type { TopologyEdge, TopologyNode } from '../types/sentinel';
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Users } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { useSentinel } from '../context/sentinelHooks';
 
 export const TeamResponders: React.FC = () => {
   const { team, currentUserRole } = useSentinel();

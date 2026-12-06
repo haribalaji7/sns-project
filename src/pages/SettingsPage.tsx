@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Settings } from 'lucide-react';
+import { DefaultEndpointsCard } from '../components/DefaultEndpointsCard';
 
 export const SettingsPage: React.FC = () => {
   const [retentionDays, setRetentionDays] = useState('30');
   const [saved, setSaved] = useState(false);
 
   return (
-    <div className="space-y-4 max-w-2xl">
+    <div className="space-y-4 max-w-5xl">
       <div className="flex items-center gap-2">
         <Settings className="h-5 w-5 text-indigo-400" />
         <h1 className="text-lg font-semibold text-white">Platform Settings</h1>
@@ -40,6 +41,8 @@ export const SettingsPage: React.FC = () => {
         </div>
         {saved && <p className="text-emerald-400">Settings saved.</p>}
       </div>
+
+      <DefaultEndpointsCard />
     </div>
   );
 };

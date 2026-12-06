@@ -1,0 +1,698 @@
+[
+  {
+    "analysis_id": "ANA-1796536750485",
+    "incident_id": "INC-2048",
+    "service_name": "checkout-api-svc, postgres-orders-primary",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-06T05:59:10.485Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Checkout API service is experiencing database connection pool saturation because active connections to postgres-orders-primary reached 82% of max (164/200), resulting in ConnectionPoolTimeoutException and elevated p95 latency. The high memory load (93.6%) on the database may also be impacting query performance, causing connections to be held longer and aggravating the pool exhaustion.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Log at 15:51:42.104: checkout-api-svc reports ConnectionPoolTimeoutException after waiting 184ms for a connection from postgres-orders-primary",
+      "Log at 15:51:39.882: postgres-orders-primary shows active_connections=164 out of max_connections=200 (82% utilization)",
+      "ERROR_RATE=1.42% and DELAY=160ms (p95) indicate degraded checkout performance consistent with connection pool saturation",
+      "MEMORY_LOAD=93.6% on the database is unusually high and can slow down query execution, increasing connection hold times"
+    ],
+    "alternative_causes": [
+      "Slow-running queries or database locks causing connections to be held longer than expected",
+      "Connection leak in checkout-api-svc where connections are not returned to the pool after use",
+      "Memory pressure on postgres-orders-primary leading to inefficient query plans and higher resource consumption",
+      "Traffic spike to checkout API exceeding the current connection pool capacity"
+    ],
+    "recommended_recovery_action": "Perform a rolling restart of the checkout-api-svc deployment to clear any leaked connections, and scale out the service horizontally to reduce per-instance connection pool pressure. If pool saturation persists, temporarily lower max connection pool size per instance or throttle checkout traffic using the already-approved API rate limiter.",
+    "potential_risks": "Rolling restart temporarily reduces checkout API capacity and may briefly increase error rate if not managed carefully. Scaling out too aggressively could further increase total connections to postgres-orders-primary, worsening database saturation. Skipping action risks full pool exhaustion and cart abandonment.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Monitor checkout-api-svc error rate to confirm it drops below 1% and p95 latency returns to normal (<160ms)",
+      "Check postgres-orders-primary active_connections to ensure they fall below 75% of max and that connection wait time is negligible",
+      "Confirm database memory load decreases below 90% after the restart and no new ConnectionPoolTimeoutException entries appear in logs"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796522897897",
+    "incident_id": "DEMO-PROB-102",
+    "service_name": "cart-worker-pod-8d4c",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-06T02:08:17.897Z",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-06T02:21:02.472Z",
+    "probable_root_cause": "The cart worker container exceeded its 1024Mi memory limit, triggering the kernel OOM killer which killed the node process, leading to a CrashLoopBackOff. The high memory load combined with a 9.4% error rate and 420ms delay suggests a memory leak or unbounded memory usage in the worker, likely exacerbated by CPU saturation or resource exhaustion.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "FATAL kernel: Out of memory: Killed process 142 (node) score 980",
+      "WARN kubelet MemoryPressure: container cart-worker exceeded 95% of 1024Mi limit",
+      "WARN Back-off restarting failed container cart-worker (CrashLoopBackOff, restarts=4)",
+      "Metrics show MEMORY_LOAD=97% immediately before OOM, ERROR_RATE=9.4%, and DELAY=420ms indicating degraded performance"
+    ],
+    "alternative_causes": [
+      "Memory limit (1024Mi) set too low for the actual working set of the cart worker under normal load",
+      "A recent code change introduced a memory leak or inefficient data processing in the worker",
+      "External event causing request burst / queue buildup, increasing memory footprint temporarily",
+      "Possible deadlock or corrupted state causing the worker to accumulate data in memory without releasing it"
+    ],
+    "recommended_recovery_action": "Pre-authorized to perform a controlled restart of the cart-worker workload with a short backoff, and then adjust the memory limit/request to an allowed higher bound within the sandbox if the restart does not stabilize. No raw shell or kubectl commands will be run; only approved platform remediation actions are taken.",
+    "potential_risks": "Restarting the pod may cause brief unavailability of cart processing and could lose in-memory state. Skipping the action keeps the pod in CrashLoopBackOff and magnifies customer impact. Increasing memory limit could mask an actual memory leak and lead to repeated OOM events if the underlying code issue remains.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Check that cart-worker-pod-8d4c is Running and not in CrashLoopBackOff, with restarts count reset",
+      "Verify memory usage remains below 80% of the limit for at least 15 minutes after restart",
+      "Confirm ERROR_RATE drops below 1% and DELAY returns to baseline (<100ms)",
+      "Inspect logs for any new OOM or MemoryPressure warnings"
+    ],
+    "approval_reason": "Approved via Sentinel Approvals / Recovery Center",
+    "approved_action": "Pre-authorized to perform a controlled restart of the cart-worker workload with a short backoff, and then adjust the memory limit/request to an allowed higher bound within the sandbox if the restart does not stabilize. No raw shell or kubectl commands will be run; only approved platform remediation actions are taken."
+  },
+  {
+    "analysis_id": "ANA-1796522882093",
+    "incident_id": "DEMO-PROB-101",
+    "service_name": "checkout-api-svc",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-06T02:08:02.093Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "PostgreSQL connection pool exhaustion (active=200/200) triggered by the recent checkout-api v4.12.0 deployment, likely introducing a connection leak or increased connection demand, leading to a 14.8% error rate and 640ms delays.",
+    "confidence_level": "medium",
+    "supporting_evidence": [
+      "Metrics show ERROR_RATE=14.8%, DELAY=640ms, CPU_LOAD=86%, MEMORY_LOAD=78% during the incident",
+      "Logs indicate ConnectionPoolTimeoutException: Waited 500ms for connection from postgres-orders-primary (active=200/200)",
+      "Deployment checkout-api:v4.12.0 rolled out 12m ago, correlating with the spike in connection pool exhaustion"
+    ],
+    "alternative_causes": [
+      "Sudden traffic surge to checkout-api causing legitimate connection pool saturation",
+      "Database-side slowdown or connection stall in postgres-orders-primary not evident from provided logs",
+      "Misconfigured connection pool settings after the v4.12.0 deployment reducing effective capacity"
+    ],
+    "recommended_recovery_action": "Rollback checkout-api to the previous stable version and allow the connection pool to drain; if rollback is not immediately feasible, temporarily reduce non-critical traffic or scale horizontally with proper connection pool limits.",
+    "potential_risks": "Rolling back may briefly increase latency as pods restart; skipping rollback risks prolonged database unavailability and cascading failures across dependent services.",
+    "required_approval_level": "Incident Commander",
+    "verification_steps": [
+      "Confirm connection pool active connections drop below 200 and stabilizes at expected baseline",
+      "Check checkout-api error rate returns to below 1% and delay returns to normal thresholds",
+      "Verify postgres-orders-primary is reachable and not reporting connection or replication errors"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796522757580",
+    "incident_id": "INC-2048",
+    "service_name": "checkout-api-svc, postgres-orders-primary",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-06T02:05:57.580Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Connection pool exhaustion in checkout-api-svc due to high number of active connections to postgres-orders-primary (164/200, 82%), causing ConnectionPoolTimeoutException and elevated p95 latency. Concurrently, MEMORY_LOAD at 91.9% suggests memory pressure in the service, possibly reducing throughput and exacerbating connection retention.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Log: ConnectionPoolTimeoutException: Waited 184ms for connection from postgres-orders-primary at 15:51:42.104",
+      "Metric: postgres-orders-primary active_connections=164, max_connections=200 (82% utilization)",
+      "Description: 1.42% of checkout requests experiencing >400ms latency",
+      "Metric: MEMORY_LOAD=91.9% while CPU_LOAD=18% indicates memory-bound service, which can slow request handling and hold connections longer"
+    ],
+    "alternative_causes": [
+      "Connection leak in checkout-api-svc causing slots to be occupied by idle or stuck requests",
+      "Latent slow queries in postgres-orders-primary blocking connection release and increasing wait time",
+      "Memory pressure triggering GC pauses, increasing request processing time and connection pool hold time",
+      "Sudden traffic spike leading to increased concurrent checkout requests exceeding the configured pool size"
+    ],
+    "recommended_recovery_action": "Increase the connection pool size of checkout-api-svc within safe limits (max 250) while monitoring DB CPU and connection utilization, and tune connection timeout settings to fail faster if DB is saturated. Additionally, horizontally scale checkout-api-svc replicas to distribute load and reduce memory pressure per pod.",
+    "potential_risks": "Raising pool size may increase load on postgres-orders-primary and cause DB contention if connections exceed capacity; skipping remediation could lead to full pool saturation and cart abandonment as latency continues to rise.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "After scaling, confirm checkout-api-svc p95 latency drops below 300ms and error rate remains below 1%",
+      "Check postgres-orders-primary active_connections returns to below 70% utilization",
+      "Monitor MEMORY_LOAD of checkout-api-svc for 15 minutes to ensure it stabilizes below 85%",
+      "Verify no new ConnectionPoolTimeoutException entries in the last 10 minutes"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796519414243",
+    "incident_id": "INC-2048",
+    "service_name": "checkout-api-svc, postgres-orders-primary",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-06T01:10:14.243Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Checkout API connection pool exhaustion caused by high demand on postgres-orders-primary, with active connections at 82% of max (164/200) leading to ConnectionPoolTimeoutException and elevated p95 latency.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Log entry at 15:51:42.104 shows ConnectionPoolTimeoutException waiting 184ms for connection from postgres-orders-primary",
+      "Log entry at 15:51:39.882 shows postgres-orders-primary active_connections=164 of max_connections=200, indicating 82% utilization",
+      "Error rate 1.42% of checkout requests experiencing >400ms latency aligns with connection wait failures"
+    ],
+    "alternative_causes": [
+      "Slow queries in postgres holding connections longer than usual, reducing effective pool capacity",
+      "Connection leak in checkout-api-svc causing stale connections to accumulate and not be returned promptly",
+      "Unexpected traffic spike increasing connection demand beyond normal baseline"
+    ],
+    "recommended_recovery_action": "Scale checkout-api-svc horizontally by one additional replica to reduce per-pod connection pool contention; if saturation persists, investigate and optimize slow queries or adjust connection pool settings within approved limits.",
+    "potential_risks": "Scaling may transiently increase DB connection usage as new pods initialize, though this typically stabilizes; if root cause is slow queries, scaling alone may not resolve and could add load to postgres. Skipping action risks full pool saturation and cart abandonment.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Check postgres-orders-primary active_connections drops below 80% of max_connections (e.g., <160)",
+      "Verify checkout-api-svc p95 latency returns below 100ms threshold",
+      "Confirm error rate drops below 1% and no new ConnectionPoolTimeoutException logs appear"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796519299874",
+    "incident_id": "RCA-INC-monolith-commerce-api",
+    "recommended_recovery_action": "Scale out monolith-commerce-api horizontally or increase its memory limit to relieve pressure; if a recent deployment preceded the rise, roll back to the previous healthy version.",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-06T01:08:19.874Z",
+    "approval_reason": "Approved via Sentinel Approvals / Recovery Center"
+  },
+  {
+    "analysis_id": "ANA-1796518760501",
+    "incident_id": "ANOM-45962-99N",
+    "recommended_recovery_action": "Restart impacted allowlisted container or inspect container logs before rollback",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-06T00:59:20.501Z",
+    "approval_reason": "Approved via Sentinel Approvals / Recovery Center"
+  },
+  {
+    "analysis_id": "ANA-1796503731861",
+    "incident_id": "DEMO-PROB-101",
+    "service_name": "checkout-api-svc",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T20:48:51.861Z",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-05T20:49:06.440Z",
+    "probable_root_cause": "Database connection pool for postgres-orders-primary exhausted (active=200/200) causing ConnectionPoolTimeoutException, leading to 14.8% error rate and 640ms latency; the checkout-api:v4.12.0 deployment 12m ago likely introduced a connection leak or increased concurrent connections without sufficient pool sizing.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Error log shows ConnectionPoolTimeoutException with active=200/200 for postgres-orders-primary, confirming pool exhaustion.",
+      "ERROR_RATE=14.8% and DELAY=640ms align with the 503 response after slow connection wait.",
+      "WARN POST /api/v1/checkout returned HTTP 503 after 640ms directly correlates with checkout failures.",
+      "Deployment checkout-api:v4.12.0 rolled out 12m ago, temporally matching the degradation and suggesting a recent change as a trigger."
+    ],
+    "alternative_causes": [
+      "PostgreSQL primary is slow or unresponsive, causing connections to hang and exhaust the pool.",
+      "Application-level connection leak in checkout-api v4.12.0 not returning connections to the pool.",
+      "Unexpected traffic surge to checkout-api overwhelming a fixed pool size of 200.",
+      "Misconfigured connection pool settings (e.g., too small max pool size, timeout too short) after the recent deployment."
+    ],
+    "recommended_recovery_action": "Roll back checkout-api from v4.12.0 to the last known stable version and restart the service to release stuck database connections. If rollback is not immediately possible, perform a safe scale-down/up of checkout-api instances to clear pool usage, and run a pre-approved connection pool reconfiguration only if the max pool size was the known bottleneck.",
+    "potential_risks": "Rollback may cause a brief service disruption and lose recent fixes included in v4.12.0. Skipping action may keep the database pool saturated, causing ongoing checkout failures and potentially impacting downstream systems.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Check that active connections to postgres-orders-primary drop below 200/200 after rollback/restart.",
+      "Monitor ERROR_RATE to return below 1% for at least 5 minutes.",
+      "Verify checkout API latency (DELAY) returns to baseline (<100ms).",
+      "Confirm no new ConnectionPoolTimeoutException logs in the last 5 minutes.",
+      "Inspect connection pool metrics for checkout-api to ensure no increasing trend toward max connections."
+    ],
+    "approval_reason": "Approved & rectified via Adaption AI (DEMO-PROB-101)",
+    "approved_action": "Roll back checkout-api from v4.12.0 to the last known stable version and restart the service to release stuck database connections. If rollback is not immediately possible, perform a safe scale-down/up of checkout-api instances to clear pool usage, and run a pre-approved connection pool reconfiguration only if the max pool size was the known bottleneck."
+  },
+  {
+    "analysis_id": "ANA-1796503377452",
+    "incident_id": "DEMO-PROB-101",
+    "service_name": "checkout-api-svc",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T20:42:57.452Z",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-05T20:43:01.789Z",
+    "probable_root_cause": "PostgreSQL connection pool exhaustion on postgres-orders-primary (active=200/200) combined with a recent checkout-api:v4.12.0 deployment, causing increased latency (640ms) and 14.8% HTTP 503 errors due to ConnectionPoolTimeoutException.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "ERROR ConnectionPoolTimeoutException: Waited 500ms for connection from postgres-orders-primary (active=200/200) indicates the database connection pool is saturated at its maximum.",
+      "ERROR_RATE=14.8% and DELAY=640ms align with checkout requests failing/being blocked by database connection acquisition timeouts.",
+      "WARN POST /api/v1/checkout returned HTTP 503 after 640ms confirms user-facing failures correlate with the pool timeout.",
+      "INFO Deployment checkout-api:v4.12.0 rolled out 12m ago suggests a recent change may have increased connection demand or altered query/connection behavior."
+    ],
+    "alternative_causes": [
+      "The v4.12.0 deployment may have a connection leak (e.g., connections not returned to pool) or required more concurrent DB connections than before.",
+      "Increased traffic or a change in request pattern could have driven connection usage to the pool limit.",
+      "A slow query or database-side contention on postgres-orders-primary could hold connections longer, causing the pool to fill.",
+      "Misconfigured pool size (max=200) relative to workload or database max connections could cause artificial exhaustion."
+    ],
+    "recommended_recovery_action": "Roll back checkout-api to the last known stable version (e.g., v4.11.x) via the approved deployment pipeline while monitoring connection pool metrics, and only after confirming no ongoing database health issue.",
+    "potential_risks": "Rolling back may not resolve the issue if the root cause is database-side (e.g., slow queries or lock contention), and a temporary increase in error rate could occur during the rollback; skipping action risks sustained outage and cascading failures.",
+    "required_approval_level": "Incident Commander",
+    "verification_steps": [
+      "Verify the checkout-api error rate returns below 1% and average latency drops below 300ms.",
+      "Check postgres-orders-primary connection pool usage returns to below 80% of max (e.g., active connections < 160).",
+      "Confirm no new ConnectionPoolTimeoutException logs in the last 15 minutes.",
+      "Monitor for 30 minutes post-rollback to ensure stability and no regression from the previous version."
+    ],
+    "approval_reason": "Approved & rectified via Adaption AI (DEMO-PROB-101)",
+    "approved_action": "Roll back checkout-api to the last known stable version (e.g., v4.11.x) via the approved deployment pipeline while monitoring connection pool metrics, and only after confirming no ongoing database health issue."
+  },
+  {
+    "analysis_id": "ANA-1796498666587",
+    "incident_id": "DEMO-PROB-101",
+    "service_name": "checkout-api-svc",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T19:24:26.587Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Checkout-api v4.12.0 deployment 12 minutes ago likely increased DB connection consumption or introduced less efficient queries, exhausting the postgres-orders-primary connection pool at 200/200. This caused ConnectionPoolTimeoutException and HTTP 503 responses, with error rate at 14.8%.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "ConnectionPoolTimeoutException: Waited 500ms for connection from postgres-orders-primary (active=200/200) indicates pool saturation.",
+      "Deployment checkout-api:v4.12.0 rolled out 12m ago correlates with error spike.",
+      "ERROR_RATE=14.8% and HTTP 503 responses indicate user-facing failures.",
+      "CPU_LOAD=86% and MEMORY_LOAD=78% suggest increased resource pressure."
+    ],
+    "alternative_causes": [
+      "A sudden traffic surge overwhelmed the existing connection pool despite normal app behavior.",
+      "Memory/CPU pressure may indicate a memory leak or inefficient code path introduced in v4.12.0.",
+      "Postgres-orders-primary may be experiencing slow queries or lock contention causing connections to linger.",
+      "A connection leak in the application could be holding connections longer than expected."
+    ],
+    "recommended_recovery_action": "Roll back checkout-api from v4.12.0 to the last known good version using the standard pre-approved deployment rollback procedure.",
+    "potential_risks": "Rollback may temporarily interrupt service and lose any fixes in v4.12.0; if the real cause is a traffic spike or DB issue, rollback may not fully resolve the incident and could waste time.",
+    "required_approval_level": "Pre-authorized",
+    "verification_steps": [
+      "Confirm checkout-api rollout status shows the previous version running.",
+      "Check ERROR_RATE drops below 1% for 5 consecutive minutes.",
+      "Verify postgres-orders-primary active connections fall below 80% of pool max.",
+      "Monitor average DELAY returning to baseline (e.g., <200ms).",
+      "Inspect logs for absence of ConnectionPoolTimeoutException."
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796498606007",
+    "incident_id": "DEMO-PROB-101",
+    "service_name": "checkout-api-svc",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T19:23:26.007Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Checkout API error rate spike due to postgres-orders-primary connection pool exhaustion (200/200 active connections) after deployment of checkout-api v4.12.0 12 minutes ago, likely caused by a regression that holds database connections longer or increased traffic consuming the pool, leading to 14.8% errors and 503 responses.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "ConnectionPoolTimeoutException: Waited 500ms for connection from postgres-orders-primary (active=200/200) shows pool saturation.",
+      "ERROR_CODES and ERROR_RATE=14.8% correlate with the pool exhaustion causing checkout requests to fail.",
+      "Deployment checkout-api:v4.12.0 rolled out 12m ago coincides with the onset of the issue, suggesting a recent change introduced the behavior.",
+      "High CPU (86%) and memory (78%) indicate the service is under stress, but the immediate bottleneck is the database connection pool."
+    ],
+    "alternative_causes": [
+      "Sudden increase in traffic to checkout-api exceeding normal connection pool capacity.",
+      "Database query performance degradation long-running transactions holding connections longer than expected.",
+      "Connection leak in the v4.12.0 code preventing connections from being released properly.",
+      "Dependency on a downstream service (postgres-orders-primary) becoming slower, causing connections to remain occupied."
+    ],
+    "recommended_recovery_action": "Roll back checkout-api to the last known stable version (instead of v4.12.0) using the approved CI/CD pipeline rollback mechanism, then consider scaling replicas or adjusting database pool settings if capacity is insufficient after stabilizing.",
+    "potential_risks": "Rollback may interrupt in-flight requests and briefly increase errors during the transition; if the root cause is not the deployment code, the pool may still exhaust after rollback, and adjusting pool size could overload the postgres-orders-primary database.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Confirm checkout-api deployment now shows previous stable version and rollout status is successful.",
+      "Monitor ERROR_RATE to drop below 1% and HTTP 503 responses to cease.",
+      "Check postgres-orders-primary connection pool usage to verify active connections fall below 80% of max.",
+      "Verify CPU_LOAD and MEMORY_LOAD return to baseline under 60% after the rollback."
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796496815381",
+    "incident_id": "INC-2048",
+    "service_name": "checkout-api-svc, postgres-orders-primary",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T18:53:35.381Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "postgres-orders-primary connection pool saturation (active_connections=164/200, 82% utilization) causing checkout-api-svc ConnectionPoolTimeoutException and elevated p95 latency/error rate",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "checkout-api-svc logs at 15:51:42 show ConnectionPoolTimeoutException: Waited 184ms for connection from postgres-orders-primary",
+      "postgres-orders-primary logs at 15:51:39 show active_connections=164, max_connections=200 (82% utilization)",
+      "DELAY=410ms and ERROR_RATE=1.42% indicate the pool saturation is impacting checkout request latency",
+      "CPU_LOAD=76% and MEMORY_LOAD=82% on the workloads suggest resource pressure but are not the primary observed failure signal"
+    ],
+    "alternative_causes": [
+      "Slow or long-running queries in postgres-orders-primary are holding connections longer than expected, reducing pool availability",
+      "A connection leak in checkout-api-svc could cause orphaned connections that gradually saturate the pool",
+      "Spike in checkout traffic due to peak usage or external event causing higher than normal connection demand",
+      "Insufficient max_connections on postgres-orders-primary for the current service throughput"
+    ],
+    "recommended_recovery_action": "Apply a controlled configuration update to increase postgres-orders-primary max_connections by 25% and align checkout-api-svc pool maxSize/timeout settings via the existing deployment pipeline; monitor for connection leaks before further scaling",
+    "potential_risks": "Increasing max_connections may increase memory pressure on postgres-orders-primary if the true bottleneck is slow queries or inadequate shared_buffers; skipping the action risks continued timeout errors and higher cart abandonment as pool saturation worsens",
+    "required_approval_level": "Approver",
+    "verification_steps": [
+      "Check postgres-orders-primary active_connections after the update to confirm it drops below 70% max_connections",
+      "Monitor checkout-api-svc p95 latency and ERROR_RATE for a sustained 15-minute period to ensure delay < 400ms and error rate < 1%",
+      "Review postgres-orders-primary slow query logs for queries exceeding 200ms that could indicate connection hold times",
+      "Validate no ConnectionPoolTimeoutException appears in checkout-api-svc logs for 15 minutes post-change"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796496800452",
+    "incident_id": "AI-1796496793972",
+    "service_name": "checkout-api-pod-7f9d",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T18:53:20.452Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Resource exhaustion on the pod (CPU 94%, Memory 89%) likely degraded application responsiveness, causing connection pool timeouts to PostgreSQL and HTTP 503 readiness failures, leading to the observed error rate.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "CPU_LOAD=94% and MEMORY_LOAD=89% indicate severe resource pressure near limits.",
+      "ConnectionPoolTimeoutException: Waited 500ms for postgres connection shows database connections are starved or unavailable.",
+      "ERROR_RATE=14.2% with HTTP 503 aligns with readiness probe failures and the pod being unable to serve requests.",
+      "kubelet OOMWarning memory usage 89% confirms memory pressure and potential OOM risk.",
+      "DELAY=680ms reflects increased response times due to resource saturation or queuing."
+    ],
+    "alternative_causes": [
+      "Database backend (PostgreSQL) may itself be overloaded or experiencing connection exhaustion.",
+      "Application connection pool size may be misconfigured for the current load.",
+      "Unexpected traffic spike or poorly optimized query/request pattern causing high CPU/memory.",
+      "Throttled or degraded underlying node performance due to noisy neighbors."
+    ],
+    "recommended_recovery_action": "Scale the deployment horizontally to add replicas and redistribute load; if memory pressure persists, incrementally increase memory limits via standard Kubernetes resource tuning. Restarting the affected pod is allowlisted only if scaling does not resolve.",
+    "potential_risks": "Scaling out may temporarily increase load on PostgreSQL connections; skipping action could prolong the outage and risk OOM kills or broader service degradation.",
+    "required_approval_level": "Incident Commander",
+    "verification_steps": [
+      "Confirm HTTP 503 error rate drops below 1% and readiness probe passes consistently.",
+      "Verify CPU and memory utilization return to sustainable levels (<70%).",
+      "Monitor PostgreSQL connection pool usage and ensure no ConnectionPoolTimeoutException appears in recent logs.",
+      "Check response latency decreases toward baseline (<200ms)."
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796496640504",
+    "incident_id": "INC-2048",
+    "service_name": "checkout-api-svc, postgres-orders-primary",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T18:50:40.504Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Unable to isolate root cause from provided evidence.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Log 15:51:42.104 checkout-api-svc: ConnectionPoolTimeoutException - waited 184ms for a connection",
+      "Log 15:51:39.882 postgres-orders-primary: active_connections=164 max_connections=200 (82% utilization)",
+      "Metrics: ERROR_RATE=1.42%, DELAY=410ms, above baseline latency and acceptable error threshold"
+    ],
+    "alternative_causes": [
+      "Slow database queries increasing connection hold time and forcing pool exhaustion",
+      "Under-scaled checkout-api replicas causing each replica to request a disproportionate share of connections",
+      "Connection leak due to improper resource cleanup in application code",
+      "Database-side contention or I/O bottleneck limiting connection packet processing"
+    ],
+    "recommended_recovery_action": "Scale out checkout-api replicas horizontally and tune connection pool max size/idle timeout via configuration management to align with postgres-orders-primary max_connections=200; consider offloading read traffic to replicas if applicable.",
+    "potential_risks": "Increasing pool size may exhaust PostgreSQL max connections if not coordinated; scaling out may transiently increase load on the database during warm-up.",
+    "required_approval_level": "Incident Commander | Approver",
+    "verification_steps": [
+      "Confirm p95 latency for checkout-api drops below 400ms",
+      "Verify error rate decreases below 1% and ideally to baseline",
+      "Monitor postgres-orders-primary active_connections stays below 80% of max_connections",
+      "Check for absence of new ConnectionPoolTimeoutException entries in checkout-api-svc logs"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796496606617",
+    "incident_id": "DEMO-PROB-102",
+    "service_name": "cart-worker-pod-8d4c",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T18:50:06.617Z",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-05T18:50:10.240Z",
+    "probable_root_cause": "Container memory usage reached 97% of its 1024Mi limit, triggering the kernel OOM killer which terminated the node process and caused CrashLoopBackOff with 4 restarts.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Metrics show MEMORY_LOAD=97% and ERROR_RATE=9.4%, matching the log warning of exceeding 95% of the 1024Mi limit.",
+      "FATAL kernel log: 'Out of memory: Killed process 142 (node) score 980' confirms OOM kill.",
+      "kubelet log 'Back-off restarting failed container cart-worker (CrashLoopBackOff, restarts=4)' directly indicates repeated crash loop behavior."
+    ],
+    "alternative_causes": [
+      "Memory leak in the cart-worker application code causing gradual memory growth without release.",
+      "Unexpected traffic spike increasing memory demand beyond the configured 1024Mi limit.",
+      "Misconfigured heap size or worker concurrency settings causing excessive memory consumption."
+    ],
+    "recommended_recovery_action": "Increase the memory limit and request for the cart-worker pod via the standard resource update process (e.g., updating the deployment manifest in the CI/CD pipeline or Kubernetes dashboard), then perform a rolling restart.",
+    "potential_risks": "If the limit is set too high, a memory leak could exhaust node memory and affect other workloads; if the action is delayed, the CrashLoopBackOff will continue to impact service availability.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Check pod status is Running and ready with no recent restarts.",
+      "Confirm memory usage remains below the new limit, e.g., < 85% for at least 10 minutes.",
+      "Verify ERROR_RATE drops back to near zero and latency returns to expected baseline (< 200ms).",
+      "Review application metrics for memory growth trend to confirm the leak is resolved."
+    ],
+    "approval_reason": "Approved Adaption AI rectification for DEMO-PROB-102",
+    "approved_action": "Increase the memory limit and request for the cart-worker pod via the standard resource update process (e.g., updating the deployment manifest in the CI/CD pipeline or Kubernetes dashboard), then perform a rolling restart."
+  },
+  {
+    "analysis_id": "ANA-1796496602306",
+    "incident_id": "DEMO-PROB-101",
+    "service_name": "checkout-api-svc",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T18:50:02.306Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Database connection pool exhaustion on postgres-orders-primary (active=200/200) following checkout-api:v4.12.0 deployment 12 minutes ago, leading to increased latency and HTTP 503 errors.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "ConnectionPoolTimeoutException indicates the Postgres connection pool is at maximum capacity (active=200/200).",
+      "Error rate spiked to 14.8% and checkout requests returning HTTP 503 after 640ms delay.",
+      "Deployment checkout-api:v4.12.0 rolled out 12m ago, correlating with the spike."
+    ],
+    "alternative_causes": [
+      "Traffic surge to checkout-api causing the existing connection pool size to become insufficient.",
+      "Postgres-orders-primary query performance degradation causing long-held connections and pool exhaustion.",
+      "Connection leak in checkout-api:v4.12.0 or a downstream service holding transactions open longer than expected."
+    ],
+    "recommended_recovery_action": "Rollback checkout-api to the last known stable version (e.g., v4.11.x) via the allowed deployment rollback procedure, then if needed increase the Postgres connection pool size after validating application behavior.",
+    "potential_risks": "Rolling back may temporarily reduce new feature availability; scaling the database pool without fixing the root cause could mask performance issues or increase load on Postgres-orders-primary.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Confirm checkout-api is running the previous stable version after rollback.",
+      "Monitor ERROR_RATE to drop below target threshold (e.g., 1%).",
+      "Check Postgres-orders-primary active connections to ensure pool no longer pegged at 200/200.",
+      "Validate checkout latency returns to baseline (e.g., <300ms) and HTTP 503 responses cease."
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796495810271",
+    "incident_id": "DEMO-PROB-102",
+    "service_name": "cart-worker-pod-8d4c",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T18:36:50.271Z",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-05T18:36:50.414Z",
+    "probable_root_cause": "The cart-worker container exhausted its 1024Mi memory limit, triggering the kernel OOM killer, which terminated the node process (PID 142). This resulted in a CrashLoopBackOff with 4 restarts as the container repeatedly attempts to restart but fails due to sustained high memory usage (~97%) and memory pressure.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "WARN kubelet MemoryPressure: container cart-worker exceeded 95% of 1024Mi limit",
+      "FATAL kernel: Out of memory: Killed process 142 (node) score 980",
+      "WARN Back-off restarting failed container cart-worker (CrashLoopBackOff, restarts=4)",
+      "Metrics show MEMORY_LOAD=97%, ERROR_RATE=9.4%, DELAY=420ms, consistent with memory saturation and service degradation"
+    ],
+    "alternative_causes": [
+      "Application-level memory leak in the cart worker code causing unbounded memory growth",
+      "Misconfigured memory request/limit values (e.g., limit too low for the actual workload)",
+      "Sudden traffic spike or inrush of large payloads exceeding the worker's memory allocation",
+      "Node-level memory pressure from other pods contributing to early OOM kills"
+    ],
+    "recommended_recovery_action": "Pre-authorized safe action: Restart the cart-worker deployment using the standard restart procedure; if it does not stabilize, escalate to increase the memory limit or adjust workload capacity through the normal config change process.",
+    "potential_risks": "Restarting without addressing the underlying memory issue may lead to repeated OOM kills and continued downtime. Increasing memory limits without reviewing application usage could mask a leak and cause node-level resource exhaustion.",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Confirm the cart-worker pod is running with READY=1/1 and no CrashLoopBackOff in the last 5 minutes",
+      "Verify MEMORY_LOAD decreases below 80% and remains stable for at least 15 minutes",
+      "Check ERROR_RATE drops below 1% and DELAY returns to baseline (< 100ms)",
+      "Review container restart count remains unchanged after recovery"
+    ],
+    "approval_reason": "Approved via Sentinel AI Human-in-the-Loop Gate",
+    "approved_action": "Pre-authorized safe action: Restart the cart-worker deployment using the standard restart procedure; if it does not stabilize, escalate to increase the memory limit or adjust workload capacity through the normal config change process."
+  },
+  {
+    "analysis_id": "ANA-1796495787356",
+    "incident_id": "DEMO-PROB-101",
+    "service_name": "checkout-api-svc",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T18:36:27.356Z",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-05T18:36:36.142Z",
+    "probable_root_cause": "The recent rollout of checkout-api v4.12.0 (12 minutes ago) appears to have increased database connection demand or altered query patterns, overwhelming the PostgreSQL primary connection pool (200/200). The exhausted pool triggers ConnectionPoolTimeoutException, leading to HTTP 503 responses and the observed 14.8% error rate.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "ConnectionPoolTimeoutException: Waited 500ms for connection from postgres-orders-primary (active=200/200) — explicit pool exhaustion",
+      "WARN POST /api/v1/checkout returned HTTP 503 after 640ms — user-visible failures correlated with pool exhaustion",
+      "ERROR_RATE=14.8% and DELAY=640ms in metrics — error rate and latency spike coincident with rollout",
+      "INFO Deployment checkout-api:v4.12.0 rolled out 12m ago — deployment is the recent change that likely triggered the issue"
+    ],
+    "alternative_causes": [
+      "A latent bug in checkout-api v4.12.0 causing connection leaks or long-held database transactions",
+      "An uncharacteristic traffic surge to checkout endpoint overloading the database pool",
+      "Postgres primary slowness or lock contention causing connections to be held longer than usual",
+      "Environment configuration change that reduced the effective DB pool size or max connections"
+    ],
+    "recommended_recovery_action": "Roll back checkout-api to the last known stable version (e.g., v4.11.x) using the approved automated rollback playbook for the dev-sandbox environment. If rollback is not immediately possible, invoke the pre-approved scaling procedure for the PostgreSQL connection pool to increase max connections by 25% and restart the checkout-api pods to clear any leaked connections.",
+    "potential_risks": "Taking the rollback action may briefly cause a second blip during pod replacement and loses the new v4.12.0 features. Skipping action risks full checkout unavailability and cascading failures to dependent services. Any DB pool scaling must be monitored for resource pressure on the primary instance.",
+    "required_approval_level": "Incident Commander",
+    "verification_steps": [
+      "After action, monitor error rate for checkout-api to fall below 1%",
+      "Confirm postgres-orders-primary connection pool active connections drop under 80% utilization",
+      "Check P99 latency for POST /api/v1/checkout to be under 200ms",
+      "Verify all checkout-api pods reach Ready state and no ConnectionPoolTimeoutException appears in new logs"
+    ],
+    "approval_reason": "Approved Adaption AI rectification for DEMO-PROB-101",
+    "approved_action": "Roll back checkout-api to the last known stable version (e.g., v4.11.x) using the approved automated rollback playbook for the dev-sandbox environment. If rollback is not immediately possible, invoke the pre-approved scaling procedure for the PostgreSQL connection pool to increase max connections by 25% and restart the checkout-api pods to clear any leaked connections."
+  },
+  {
+    "analysis_id": "ANA-1796495553270",
+    "incident_id": "DEMO-PROB-101",
+    "service_name": "checkout-api-svc",
+    "model_used": "deepseek-v4-flash",
+    "created_at": "2026-12-05T18:32:33.270Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "PostgreSQL connection pool exhaustion at postgres-orders-primary, causing checkout-api-svc to time out waiting for database connections, leading to elevated error rate and latency.",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Log line shows ConnectionPoolTimeoutException waiting 500ms for connection from postgres-orders-primary",
+      "Error rate at 14.8% aligns with connection acquisition failures",
+      "Delay at 640ms exceeds normal threshold, consistent with blocked database connections"
+    ],
+    "alternative_causes": [
+      "Network latency or packet loss between checkout-api-svc and postgres-orders-primary",
+      "Undersized connection pool configuration relative to peak concurrency",
+      "Long-running queries or transactions holding connections longer than expected"
+    ],
+    "recommended_recovery_action": "Apply pre-authorized horizontal scaling of postgres-orders-primary or increase max connections via configuration management to relieve pool saturation",
+    "potential_risks": "Scaling database instances may temporarily increase load; raising max connections could lead to database resource contention if underlying DB CPU or memory is constrained, but current DB metrics are not showing critical resource exhaustion",
+    "required_approval_level": "Incident Commander | Approver",
+    "verification_steps": [
+      "Confirm error rate drops below 1% after scaling or pool adjustment",
+      "Verify delay returns to normal baseline (e.g., <200ms)",
+      "Check database connection pool utilization and active connections on postgres-orders-primary",
+      "Monitor for subsequent ConnectionPoolTimeoutException entries in logs"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796495439019",
+    "incident_id": "DEMO-PROB-102",
+    "service_name": "cart-worker-pod-8d4c",
+    "model_used": "qwen3.5-397b",
+    "created_at": "2026-12-05T18:30:39.019Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Container exceeded allocated memory limit triggering OOMKiller",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Metrics show MEMORY_LOAD at 97% approaching 1024Mi limit",
+      "Kernel log confirms Out of memory Killed process 142",
+      "Kubelet warning indicates container exceeded 95% of limit"
+    ],
+    "alternative_causes": [
+      "Sudden spike in job queue volume causing legitimate high memory usage",
+      "Application memory leak within the node process"
+    ],
+    "recommended_recovery_action": "Increase memory resource limit via deployment configuration update",
+    "potential_risks": "Increasing limits may mask underlying memory leaks; skipping action will maintain service degradation",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Monitor pod memory usage to ensure it stabilizes below the new limit",
+      "Confirm pod status transitions from CrashLoopBackOff to Running"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796495119290",
+    "incident_id": "AI-1796495090596",
+    "service_name": "checkout-api-pod",
+    "model_used": "qwen3.5-397b",
+    "created_at": "2026-12-05T18:25:19.290Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Database connection pool exhaustion caused by high resource contention preventing timely connection acquisition",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Log entry explicitly reports ConnectionPoolTimeoutException waiting for postgres",
+      "CPU load at 92% and Memory load at 88% indicate severe resource saturation",
+      "Error rate of 12% aligns with connection timeout failures"
+    ],
+    "alternative_causes": [
+      "PostgreSQL database server experiencing locking or performance degradation",
+      "Network latency spikes between application pod and database service",
+      "Application memory leak causing garbage collection pauses"
+    ],
+    "recommended_recovery_action": "Increase replica count for checkout-api-pod deployment to distribute load and expand total connection pool capacity",
+    "potential_risks": "Scaling may increase total database connections potentially worsening DB-side bottlenecks; pod rollout may cause transient request failures",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Monitor logs for cessation of ConnectionPoolTimeoutException errors",
+      "Verify CPU and Memory utilization drops below 80% threshold"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796495098860",
+    "incident_id": "AI-1796495074638",
+    "service_name": "unknown-service",
+    "model_used": "qwen3.5-397b",
+    "created_at": "2026-12-05T18:24:58.860Z",
+    "approval_status": "pending",
+    "approved_by": null,
+    "approved_at": null,
+    "probable_root_cause": "Telemetry pipeline failure or complete service unavailability preventing metric collection",
+    "confidence_level": "low",
+    "supporting_evidence": [
+      "All key metrics (CPU, Memory, Error Rate) reported as N/A",
+      "No recent logs available for analysis"
+    ],
+    "alternative_causes": [
+      "Service crash-looping before emitting metrics",
+      "Monitoring agent misconfiguration",
+      "Network partition isolating telemetry endpoints"
+    ],
+    "recommended_recovery_action": "Verify monitoring agent status and connectivity to telemetry backend; check service pod status via dashboard",
+    "potential_risks": "Investigating monitoring may delay actual service recovery; service may be down without alerting correctly",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Confirm metrics are flowing to dashboard",
+      "Verify service health check endpoint responds"
+    ]
+  },
+  {
+    "analysis_id": "ANA-1796494923681",
+    "incident_id": "AI-1796494901677",
+    "service_name": "checkout-api-pod",
+    "model_used": "qwen3.5-397b",
+    "created_at": "2026-12-05T18:22:03.681Z",
+    "approval_status": "approved",
+    "approved_by": "Marcus Vance (Incident Commander)",
+    "approved_at": "2026-12-05T18:22:24.752Z",
+    "probable_root_cause": "Database connection pool exhaustion causing application threads to block and request timeouts",
+    "confidence_level": "high",
+    "supporting_evidence": [
+      "Log entry explicitly states ConnectionPoolTimeoutException waiting for postgres",
+      "Request latency (640ms) exceeds connection wait timeout (500ms)",
+      "High error rate (12%) correlates with connection acquisition failures"
+    ],
+    "alternative_causes": [
+      "Underlying PostgreSQL database is experiencing high load or locking",
+      "Network latency between application pod and database subnet",
+      "Connection leak within the application code preventing pool return"
+    ],
+    "recommended_recovery_action": "Horizontally scale the checkout-api deployment to distribute traffic and increase aggregate connection pool capacity",
+    "potential_risks": "Scaling may increase total connections to the database potentially worsening DB load; skipping action results in continued checkout failures and revenue loss",
+    "required_approval_level": "Technical Responder",
+    "verification_steps": [
+      "Monitor ERROR_RATE metric for reduction below 1%",
+      "Confirm absence of ConnectionPoolTimeoutException in recent pod logs"
+    ],
+    "approval_reason": "Approved via Sentinel AI Human-in-the-Loop Gate",
+    "approved_action": "Horizontally scale the checkout-api deployment to distribute traffic and increase aggregate connection pool capacity"
+  }
+]

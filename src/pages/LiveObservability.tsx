@@ -1,12 +1,32 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, FileText, GitCommit, Play, Search } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { useSentinel } from '../context/sentinelHooks';
 import { SeverityBadge } from '../components/StatusBadge';
 import type { LogEntry } from '../types/sentinel';
 
-export const LiveObservability: React.FC = () => {
-  const { activeEnvironment, logs, traces, exceptions, setActivePage, setSelectedIncidentId } = useSentinel();
-  const [tab, setTab] = useState<'logs' | 'exceptions' | 'traces'>('logs');
+export const LiveObservability: React.FC<{ defaultTab?: 'logs' | 'exceptions' | 'traces' }> = ({
+  defaultTab = 'logs',
+}) => {
+  const {
+    activeEnvironment,
+    setActiveEnvironment,
+    logs,
+    traces,
+    exceptions,
+    setActivePage,
+    setSelectedIncidentId,
+    activeTab,
+    setActiveTab,
+    shopStatus,
+    shopEndpoints,
+    liveShopData,
+    testShoppingConnection,
+  } = useSentinel();
+  const validTabs = ['logs', 'exceptions', 'traces'] as const;
+  const tab = validTabs.includes(activeTab as 'logs' | 'exceptions' | 'traces')
+    ? (activeTab as 'logs' | 'exceptions' | 'traces')
+    : defaultTab;
+  const setTab = (t: 'logs' | 'exceptions' | 'traces') => setActiveTab(t);
   const [timeRange, setTimeRange] = useState<'15m' | '30m' | '1h' | '6h'>('30m');
   const [logSearch, setLogSearch] = useState('');
   const [selectedLog, setSelectedLog] = useState<LogEntry | null>(null);
@@ -20,7 +40,7 @@ export const LiveObservability: React.FC = () => {
   const envLogs = logs.filter(
     (l) =>
       l.environmentId === activeEnvironment &&
-      statusFilter.includes(l.severity) &&
+      (statusFilter.includes(l.severity) || (l.severity === 'critical' && statusFilter.includes('high'))) &&
       (l.message.toLowerCase().includes(logSearch.toLowerCase()) ||
         l.service.toLowerCase().includes(logSearch.toLowerCase()) ||
         l.correlationId.toLowerCase().includes(logSearch.toLowerCase()))
@@ -73,7 +93,9 @@ export const LiveObservability: React.FC = () => {
             <option value="6h">Last 6 hours</option>
           </select>
           <button
-            onClick={() => setLogSearch(logSearch)}
+            onClick={() => {
+              void testShoppingConnection();
+            }}
             className="inline-flex items-center gap-1.5 rounded bg-[#246BFD] px-3 py-1 text-xs font-medium text-white hover:bg-[#1D5AE0]"
           >
             <Play className="h-3 w-3 fill-current" />
@@ -102,9 +124,24 @@ export const LiveObservability: React.FC = () => {
               <div className="pl-2 space-y-1.5">
                 <div className="text-[11px] font-medium text-slate-400">status</div>
                 {[
-                  { key: 'info', label: 'INFO', count: '~499K', color: 'text-[#246BFD]' },
-                  { key: 'medium', label: 'WARN', count: '~800', color: 'text-amber-400' },
-                  { key: 'high', label: 'ERROR', count: '~4K', color: 'text-rose-400' },
+                  {
+                    key: 'info',
+                    label: 'INFO',
+                    count: String(logs.filter((l) => l.environmentId === activeEnvironment && l.severity === 'info').length),
+                    color: 'text-[#246BFD]',
+                  },
+                  {
+                    key: 'medium',
+                    label: 'WARN',
+                    count: String(logs.filter((l) => l.environmentId === activeEnvironment && l.severity === 'medium').length),
+                    color: 'text-amber-400',
+                  },
+                  {
+                    key: 'high',
+                    label: 'ERROR',
+                    count: String(logs.filter((l) => l.environmentId === activeEnvironment && (l.severity === 'high' || l.severity === 'critical')).length),
+                    color: 'text-rose-400',
+                  },
                 ].map((st) => (
                   <label key={st.key} className="flex items-center justify-between cursor-pointer hover:bg-[#161922] px-1.5 py-0.5 rounded">
                     <span className="flex items-center gap-2">
@@ -147,10 +184,31 @@ export const LiveObservability: React.FC = () => {
                 placeholder="Type to filter logs..."
                 className="flex-1 bg-transparent text-xs text-slate-200 focus:outline-none ml-2"
               />
+              {shopStatus === 'Connected' && shopEndpoints['/api/ops/logs'] === '403' && (
+                <button
+                  onClick={() => setActivePage('integrations')}
+                  className="shrink-0 rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] text-amber-300 hover:bg-amber-500/30"
+                >
+                  /api/ops/logs 403 — Set X-Sentinel-Key
+                </button>
+              )}
+              {shopStatus === 'Connected' && shopEndpoints['/api/ops/logs'] === '200' && (
+                <span className="shrink-0 rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-400">
+                  MONOLITH /api/ops/logs LIVE (5s){liveShopData ? ` · v${liveShopData.version} · ${liveShopData.replicas ?? '-'}/${liveShopData.maxReplicas ?? '-'} replicas` : ''}
+                </span>
+              )}
+              {activeEnvironment !== 'prod-us-east' && (
+                <button
+                  onClick={() => setActiveEnvironment('prod-us-east')}
+                  className="shrink-0 rounded border border-[#246BFD]/40 bg-[#246BFD]/15 px-2 py-0.5 font-mono text-[10px] text-[#60A5FA] hover:bg-[#246BFD]/25"
+                >
+                  Switch to prod-us-east for MONOLITH logs
+                </button>
+              )}
             </div>
 
             {/* Timeseries Bar Chart */}
-            {showChart && (
+            {showChart ? (
               <div className="rounded border border-[#222530] bg-[#101218] p-3">
                 <div className="flex items-center justify-between text-xs mb-2">
                   <span className="font-semibold text-slate-200">Timeseries</span>
@@ -167,6 +225,12 @@ export const LiveObservability: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : (
+              <div className="flex justify-end">
+                <button onClick={() => setShowChart(true)} className="text-[11px] text-[#60A5FA] hover:underline">
+                  Show chart
+                </button>
               </div>
             )}
 
@@ -207,6 +271,47 @@ export const LiveObservability: React.FC = () => {
                 )}
               </div>
             </div>
+
+            {/* Selected Log Inspector */}
+            {selectedLog && (
+              <div className="rounded border border-[#246BFD]/40 bg-[#0B0D12] p-3.5 text-xs space-y-2">
+                <div className="flex items-center justify-between border-b border-[#1E2430] pb-2">
+                  <div className="flex items-center gap-2">
+                    <SeverityBadge severity={selectedLog.severity} />
+                    <span className="font-mono font-semibold text-white">{selectedLog.service}</span>
+                    <span className="font-mono text-[11px] text-slate-400">{selectedLog.timestamp}</span>
+                  </div>
+                  <button onClick={() => setSelectedLog(null)} className="text-[11px] text-slate-400 hover:text-white">
+                    Close
+                  </button>
+                </div>
+                <p className="font-mono text-slate-100 break-words">{selectedLog.message}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono text-slate-400">
+                  <span>Host: {selectedLog.host} · Container: {selectedLog.container} · Corr: {selectedLog.correlationId}</span>
+                  <div className="flex gap-2">
+                    {selectedLog.traceId && (
+                      <button
+                        onClick={() => setTab('traces')}
+                        className="text-[#60A5FA] hover:underline"
+                      >
+                        View Trace ({selectedLog.traceId})
+                      </button>
+                    )}
+                    {selectedLog.incidentId && (
+                      <button
+                        onClick={() => {
+                          setSelectedIncidentId(selectedLog.incidentId!);
+                          setActivePage('incidents');
+                        }}
+                        className="text-[#60A5FA] hover:underline"
+                      >
+                        Open Incident ({selectedLog.incidentId})
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

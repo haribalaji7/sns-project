@@ -1,0 +1,153 @@
+[
+  {
+    "rca_id": "RCA-1796519286177",
+    "incident_id": "RCA-INC-monolith-commerce-api",
+    "service_name": "monolith-commerce-api",
+    "created_at": "2026-12-06T01:08:06.177Z",
+    "time_label": "06:38:06",
+    "ai_analyzed": true,
+    "model_used": "deepseek-v4-flash",
+    "correlated_alert_ids": [
+      "ANOM-81108-Q2B",
+      "ANOM-56195-NPN",
+      "ANOM-75043-RL2",
+      "ANOM-97349-PUO",
+      "ANOM-64287-J5G",
+      "ANOM-75946-D5T",
+      "ANOM-02549-97A"
+    ],
+    "dependencies": [
+      "Shopping Web (LIVE)",
+      "Commerce DB (LIVE)",
+      "monolith-commerce-api",
+      "commerce-postgres-db"
+    ],
+    "evidence_breakdown": {
+      "logs": [
+        "[06:37:27] [HIGH] vertexrecord-backend: [AI ANOMALY ALERT] UNUSUAL_TRAFFIC — vertexrecord-backend container restart loop detected | Container is stuck in a restart loop, likely due to an unhandled startup error or failing health check, despite current traffic (58 RPS vs baseline 42 RPS) and latency (8ms vs baseline 6ms) appearing near normal.",
+        "[06:37:23] [HIGH] vertexrecord-backend: [AI ANOMALY ALERT] SYSTEM_FAILURE — vertexrecord-backend container restart loop detected | Container instability despite reported service health; memory at 90% near baseline 92% and elevated CPU 20% vs 18% baseline may trigger restarts while traffic increased to 58 RPS.",
+        "[06:34:14] [HIGH] vertexrecord-backend: [AI ANOMALY ALERT] SYSTEM_FAILURE — Vertexrecord-backend container restart loop detected | Container restart loop in vertexrecord-backend indicated by logs, despite service reporting healthy; observed traffic and latency are elevated above baseline while CPU and memory are slightly below baseline, suggesting the restart loop is causing intermittent capacity reductions.",
+        "[06:33:52] [HIGH] vertexrecord-backend: [AI ANOMALY ALERT] UNUSUAL_TRAFFIC — vertexrecord-backend container restarting loop | Container is stuck in a restart loop while memory usage is elevated (86% vs baseline 92%) and traffic is above baseline (54 RPS vs 42 RPS), indicating possible memory pressure or instability despite zero errors reported.",
+        "[06:33:01] [LOW] monolith-commerce-api: [AI ANOMALY ALERT] UNUSUAL_TRAFFIC — Traffic increase above baseline with no performance degradation | Observed traffic RPS 54 exceeds rolling baseline 42 by ~28.6%, while latency and CPU are lower than baseline, suggesting a non-critical traffic spike.",
+        "[06:31:52] [HIGH] vertexrecord-backend: [AI ANOMALY ALERT] SYSTEM_FAILURE — vertexrecord-backend container restart loop detected | Container restarting loop with memoryPct=88% near baseline average 92% suggests memory pressure or OOM-related instability, despite errorRatePct=0% and serviceHealthy=true."
+      ],
+      "metrics": [
+        "Host/Container CPU Load: 3.8%",
+        "Memory Pressure: 95%",
+        "Observed Latency: 6ms",
+        "Throughput Rate: 42 req/s",
+        "Error Rate: 2.5%"
+      ],
+      "events": [
+        "[06:37:27] vertexrecord-backend: [AI ANOMALY] vertexrecord-backend container restart loop detected (Score 96)",
+        "[06:37:23] vertexrecord-backend: [AI ANOMALY] vertexrecord-backend container restart loop detected (Score 84)",
+        "[06:34:14] vertexrecord-backend: [AI ANOMALY] Vertexrecord-backend container restart loop detected (Score 84)",
+        "[06:33:52] vertexrecord-backend: [AI ANOMALY] vertexrecord-backend container restarting loop (Score 96)",
+        "[06:33:01] monolith-commerce-api: [AI ANOMALY] Traffic increase above baseline with no performance degradation (Score 96)",
+        "[06:31:52] vertexrecord-backend: [AI ANOMALY] vertexrecord-backend container restart loop detected (Score 84)"
+      ]
+    },
+    "primary_root_cause": "Memory pressure on monolith-commerce-api reached 95%, driven by a traffic surge of 54-58 RPS versus a 42 RPS baseline, causing a rise in CPU usage, 2.5% errors, and intermittent container instability; adjacent vertexrecord-backend restart-loop alerts indicate the same memory-exhaustion issue is affecting related containers.",
+    "confidence_pct": 82,
+    "explanation_narrative": "Traffic to monolith-commerce-api increased by roughly 28-38% above baseline, pushing memory pressure to 95% and CPU above its historical average, while latency remained low at 6ms and error rate rose to 2.5%. High memory utilization in the monolith and related vertexrecord-backend containers increases the risk of OOM kills and restart loops, which likely caused the observed errors and instability. Commerce DB dependencies remain live, so the failure is concentrated in application-side resource exhaustion rather than downstream dependency failure.",
+    "potential_causes": [
+      {
+        "title": "Memory resource exhaustion on monolith-commerce-api",
+        "probability_pct": 65,
+        "category": "resource_exhaustion",
+        "rationale": "Memory pressure is 95%, container memory utilization is at 92% baseline/observed, CPU is elevated at 29% vs 18% baseline, and error rate is 2.5%. These metrics indicate the application is running near its memory ceiling, causing instability and errors."
+      },
+      {
+        "title": "Traffic surge overwhelming application capacity",
+        "probability_pct": 25,
+        "category": "traffic_surge",
+        "rationale": "Alerts show RPS at 54-58 compared to baseline 42, with multiple unusual_traffic alerts and one abnormal behavior alert. Although latency remains under control, the added throughput is a likely trigger for the memory pressure and errors."
+      },
+      {
+        "title": "Container restart loop in related vertexrecord-backend",
+        "probability_pct": 10,
+        "category": "crash_loop",
+        "rationale": "High-severity operational events and logs repeatedly detect vertexrecord-backend container restart loops with memory near 86-92%. These restart loops can cause intermittent capacity reductions and may share a common root cause with monolith-commerce-api memory pressure."
+      }
+    ],
+    "dependency_impact_summary": "The failure is isolated to the monolith-commerce-api application layer and its associated containers, with memory pressure causing errors and instability. Downstream commerce-postgres-db and upstream commerce DB remain live, so the impact does not propagate to database dependencies but may degrade shopping-web responses during memory-pressure-induced container restarts.",
+    "recommended_recovery_action": "Scale out monolith-commerce-api horizontally or increase its memory limit to relieve pressure; if a recent deployment preceded the rise, roll back to the previous healthy version.",
+    "verification_steps": [
+      "Check monolith-commerce-api container memory metrics and OOMKilled events to confirm memory pressure is actively causing kills or errors.",
+      "Verify monolith-commerce-api and vertexrecord-backend uptime/restart counts; confirm no restart loop is active after scaling.",
+      "Monitor error rate and latency for 5-10 minutes; confirm error rate drops below 1% and memory pressure stays below 85%.",
+      "Review recent deployment/config changes to determine whether a memory leak or misconfiguration contributed to the surge."
+    ]
+  },
+  {
+    "rca_id": "RCA-1796513128680",
+    "incident_id": "INC-RCA-TEST",
+    "service_name": "checkout-payment-svc",
+    "created_at": "2026-12-05T23:25:28.680Z",
+    "time_label": "04:55:28",
+    "ai_analyzed": true,
+    "model_used": "deepseek-v4-flash",
+    "correlated_alert_ids": [
+      "ANOM-59374-NLC",
+      "ANOM-46862-J7H"
+    ],
+    "dependencies": [
+      "commerce-postgres-db",
+      "api-gateway-edge"
+    ],
+    "evidence_breakdown": {
+      "logs": [
+        "WARN P99 query latency 690ms on postgres replica connection pool",
+        "WARN Burst flood detected on upstream API gateway"
+      ],
+      "metrics": [
+        "Host/Container CPU Load: 78%",
+        "Memory Pressure: 86%",
+        "Observed Latency: 690ms",
+        "Throughput Rate: 310 req/s",
+        "Error Rate: 4.5%"
+      ],
+      "events": [
+        "04:45:10 Auto-scaler detected queue depth spike",
+        "04:45:18 Downstream latency crossed 500ms threshold"
+      ]
+    },
+    "primary_root_cause": "A 7.4x traffic surge (310 rps vs 42 rps baseline) through api-gateway-edge saturated checkout-payment-svc’s downstream commerce-postgres-db replica connection pool, driving P99 latency from 38ms to 690ms and a 4.5% error rate.",
+    "confidence_pct": 85,
+    "explanation_narrative": "At 04:45 the API gateway detected a burst flood, and the auto-scaler observed a queue depth spike as checkout-payment-svc throughput jumped from 42 rps to 310 rps. This burst overwhelmed the Postgres replica connection pool, causing the downstream latency to cross 500ms and inflating service latency/errors under sustained load.",
+    "potential_causes": [
+      {
+        "title": "Unexpected upstream traffic surge overflowed checkout service and Postgres pool",
+        "probability_pct": 80,
+        "category": "traffic_surge",
+        "rationale": "Observed request rate 310 rps vs baseline 42 rps immediately before latency spike; API gateway logged burst flood and auto-scaler detected queue depth spike, showing load was the initiating event."
+      },
+      {
+        "title": "Postgres replica connection pool exhaustion due to sustained high load",
+        "probability_pct": 13,
+        "category": "resource_exhaustion",
+        "rationale": "P99 query latency of 690ms on the postgres replica connection pool and 86% memory pressure indicate the connection pool/database resources are saturated, but this is a direct consequence of the traffic surge."
+      },
+      {
+        "title": "Downstream DB latency propagation to checkout-payment-svc",
+        "probability_pct": 10,
+        "category": "dependency_failure",
+        "rationale": "The operational event shows downstream latency crossed 500ms and checkout-payment-svc depends on commerce-postgres-db, so query slowdowns directly translate to higher checkout latency and errors."
+      },
+      {
+        "title": "Configuration drift in connection pool or autoscaling thresholds",
+        "probability_pct": 10,
+        "category": "config_drift",
+        "rationale": "No config change events were provided, but insufficiently sized connection pools or autoscaling thresholds could amplify the impact of elevated traffic, making this a lower-probability contributing factor."
+      }
+    ],
+    "dependency_impact_summary": "api-gateway-edge forwards the burst flood to checkout-payment-svc, which then issues queries to commerce-postgres-db; the Postgres replica connection pool becomes the bottleneck, prolonging checkout call latency and causing a 4.5% error rate back through the gateway to clients.",
+    "recommended_recovery_action": "Enable or tighten API gateway rate limiting/load shedding for checkout-payment-svc to cap incoming traffic near baseline, then verify Postgres connection pool and read replica capacity are adequate for recovered traffic before gradually restoring full traffic.",
+    "verification_steps": [
+      "Check checkout-payment-svc throughput returns to ~42 rps after rate limiting is applied",
+      "Verify P99 latency on commerce-postgres-db replica connection pool drops below 100ms",
+      "Confirm error rate falls below 1% after load is reduced and connection pool drains",
+      "Monitor auto-scaler queue depth returning to baseline and memory pressure under 75%"
+    ]
+  }
+]

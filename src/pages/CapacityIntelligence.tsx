@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { TrendingUp } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { useSentinel } from '../context/sentinelHooks';
 
 export const CapacityIntelligence: React.FC = () => {
-  const { activeEnvironment, canExecuteRecovery, addAuditEntry, currentUserRole } = useSentinel();
-  const [replicas, setReplicas] = useState(3);
+  const { activeEnvironment, canExecuteRecovery, appReplicas, scaleAppReplicas } = useSentinel();
   const [scaledNotice, setScaledNotice] = useState<string | null>(null);
 
   const recommendedReplicas = activeEnvironment === 'prod-us-east' ? 5 : 2;
@@ -13,17 +12,8 @@ export const CapacityIntelligence: React.FC = () => {
 
   const handleScale = () => {
     if (!canExecuteRecovery) return;
-    setReplicas(recommendedReplicas);
+    scaleAppReplicas(recommendedReplicas);
     setScaledNotice(`Scaled application replicas to ${recommendedReplicas} (within min ${minReplicas} / max ${maxReplicas} limits).`);
-    addAuditEntry({
-      actor: currentUserRole,
-      role: currentUserRole,
-      action: 'SCALE_REPLICAS',
-      target: `checkout-api (${activeEnvironment})`,
-      environmentId: activeEnvironment,
-      reason: 'Capacity Intelligence recommendation applied',
-      result: 'success',
-    });
   };
 
   return (
@@ -65,7 +55,7 @@ export const CapacityIntelligence: React.FC = () => {
           <div className="space-y-2 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-400">Current Replicas:</span>
-              <span className="font-mono text-white font-semibold">{replicas}</span>
+              <span className="font-mono text-white font-semibold">{appReplicas}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Recommended:</span>
@@ -83,7 +73,7 @@ export const CapacityIntelligence: React.FC = () => {
             </div>
           </div>
           <button
-            disabled={!canExecuteRecovery || replicas === recommendedReplicas}
+            disabled={!canExecuteRecovery || appReplicas === recommendedReplicas}
             onClick={handleScale}
             className="w-full rounded bg-indigo-600 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
           >

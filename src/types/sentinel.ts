@@ -15,6 +15,7 @@ export type NavPage =
   | 'compliance'
   | 'incidents'
   | 'ai-investigation'
+  | 'root-cause-analysis'
   | 'recovery'
   | 'capacity'
   | 'policies'
@@ -26,6 +27,7 @@ export type NavPage =
   | 'approvals'
   | 'notifications'
   | 'audit'
+  | 'adaption'
   | 'simulation-lab'
   | 'settings';
 
@@ -217,6 +219,15 @@ export interface Incident {
   simulationScenarioId?: string;
 }
 
+export interface AlternativeRecoveryStrategy {
+  id: string;
+  title: string;
+  risk: 'low' | 'medium' | 'high';
+  rationale: string;
+  actionSummary: string;
+  verificationPlan: string;
+}
+
 export interface RecoveryAction {
   id: string;
   name: string;
@@ -233,6 +244,17 @@ export interface RecoveryAction {
   executionStatus: 'queued' | 'safety_checks' | 'awaiting_approval' | 'executing' | 'completed' | 'failed';
   verificationStatus: 'not_started' | 'verifying' | 'passed' | 'failed';
   verificationChecks: { label: string; passed: boolean | null }[];
+  verificationSummary?: string;
+  postMetrics?: {
+    cpuPct: number;
+    memoryPct: number;
+    latencyMs: number;
+    healthy: boolean;
+    readyPods: number;
+    totalPods: number;
+    verifiedAt: string;
+  };
+  alternativeStrategies?: AlternativeRecoveryStrategy[];
   createdAt: string;
   isSimulated?: boolean;
 }
@@ -432,4 +454,175 @@ export interface CustomDashboard {
   description: string;
   widgets: DashboardWidget[];
   updatedAt: string;
+}
+
+export type AdaptionDatasetPurpose = 'rca' | 'anomaly' | 'remediation';
+
+export interface AdaptionDatasetRecord {
+  id: string;
+  name: string;
+  purpose: AdaptionDatasetPurpose;
+  version: string;
+  sourceType: 'sentinel_prepared' | 'improved' | 'synthetic_invent';
+  parentDatasetId?: string;
+  status: string;
+  rowCount: number;
+  gradeBefore?: string;
+  gradeAfter?: string;
+  createdAt: string;
+  isSynthetic?: boolean;
+}
+
+export interface AdaptionBaseModel {
+  id: string;
+  display_name: string;
+  model_size: string;
+  context_length: number;
+  methods: string[];
+  training_types: string[];
+  train_with_reasoning: boolean;
+}
+
+export interface AdaptionExperimentRecord {
+  id: string;
+  datasetId: string;
+  purpose: AdaptionDatasetPurpose;
+  baseModel: string;
+  trainingMethod: 'sft' | 'dpo';
+  status: string;
+  evalScore?: string;
+  checkpointPath?: string;
+  createdAt: string;
+}
+
+export interface RegisteredModel {
+  id: string;
+  modelName: string;
+  purpose: AdaptionDatasetPurpose;
+  version: string;
+  datasetId: string;
+  experimentId: string;
+  baseModel: string;
+  trainingStatus: string;
+  evaluationResults: string;
+  artifactLocation: string;
+  artifactFormat: string;
+  deploymentStatus: 'Hosted Responses API Ready' | 'Checkpoint Only (Requires Runtime)' | 'Not Deployed';
+  approvalStatus: 'Pending Approval' | 'Approved' | 'Rejected';
+  approvedBy?: string;
+  isDemo?: boolean;
+}
+
+export interface AdaptionIntegrationLog {
+  id: string;
+  timestamp: string;
+  endpoint: string;
+  method: string;
+  status: number;
+  detail: string;
+}
+
+export interface StructuredAnalysis {
+  analysis_id: string;
+  incident_id: string;
+  service_name: string;
+  model_used: string;
+  created_at: string;
+  approval_status: 'pending' | 'approved';
+  approved_by?: string | null;
+  approved_at?: string | null;
+  probable_root_cause: string;
+  confidence_level: 'high' | 'medium' | 'low';
+  supporting_evidence: string[];
+  alternative_causes: string[];
+  recommended_recovery_action: string;
+  potential_risks: string;
+  required_approval_level: string;
+  verification_steps: string[];
+}
+
+export interface DemoProblemRecord {
+  id: string;
+  title: string;
+  severity: Severity;
+  serviceName: string;
+  environment: string;
+  metrics: {
+    CPU_LOAD: string;
+    MEMORY_LOAD: string;
+    DELAY: string;
+    errorRatePct: string;
+  };
+  logs: string[];
+  description: string;
+  status: 'idle' | 'injected' | 'analyzed' | 'rectified';
+  analysis?: StructuredAnalysis;
+  linkedRecoveryId?: string;
+}
+
+export type AnomalyCategory =
+  | 'unusual_traffic'
+  | 'latency_increase'
+  | 'system_failure'
+  | 'abnormal_behavior';
+
+export interface AnomalyAlertRecord {
+  id: string;
+  category: AnomalyCategory;
+  severity: Severity;
+  title: string;
+  service: string;
+  source: string;
+  anomalyScore: number;
+  zScore: number;
+  observedValue: string;
+  baselineValue: string;
+  probableRootCause: string;
+  confidenceLevel: 'high' | 'medium' | 'low';
+  supportingEvidence: string[];
+  recommendedAction: string;
+  aiAnalyzed: boolean;
+  model: string;
+  status: 'active' | 'acknowledged' | 'resolved';
+  timestamp: string;
+  createdAtIso: string;
+}
+
+export interface AnomalyBaselineSummary {
+  sampleCount: number;
+  avgTrafficRps: number;
+  avgLatencyMs: number;
+  avgCpuPct: number;
+  avgMemoryPct: number;
+}
+
+export interface RcaPotentialCause {
+  title: string;
+  probability_pct: number;
+  category: string;
+  rationale: string;
+}
+
+export interface RcaInvestigationReport {
+  rca_id: string;
+  incident_id: string;
+  service_name: string;
+  created_at: string;
+  time_label: string;
+  ai_analyzed: boolean;
+  model_used: string;
+  correlated_alert_ids: string[];
+  dependencies: string[];
+  evidence_breakdown: {
+    logs: string[];
+    metrics: string[];
+    events: string[];
+  };
+  primary_root_cause: string;
+  confidence_pct: number;
+  explanation_narrative: string;
+  potential_causes: RcaPotentialCause[];
+  dependency_impact_summary: string;
+  recommended_recovery_action: string;
+  verification_steps: string[];
 }

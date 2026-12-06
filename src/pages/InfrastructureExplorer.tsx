@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Box, Globe, Search, Server } from 'lucide-react';
-import { useSentinel } from '../context/SentinelContext';
+import { useSentinel } from '../context/sentinelHooks';
 import { HealthBadge } from '../components/StatusBadge';
 
 type SelectedResource =
