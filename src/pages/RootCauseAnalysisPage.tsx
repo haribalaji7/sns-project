@@ -16,7 +16,7 @@ import {
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
-import { useSentinel } from '../context/sentinelHooks';
+import { OPS_AGENT_BASE, useSentinel } from '../context/sentinelHooks';
 import type {
   AnomalyAlertRecord,
   RcaInvestigationReport,
@@ -192,7 +192,7 @@ export const RootCauseAnalysisPage: React.FC = () => {
   // Fetch existing RCA reports once on mount
   useEffect(() => {
     let active = true;
-    fetch('http://localhost:4100/api/rca/history')
+    fetch(`${OPS_AGENT_BASE}/api/rca/history`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data || !Array.isArray(data.reports)) return;
@@ -298,7 +298,7 @@ export const RootCauseAnalysisPage: React.FC = () => {
     const containerMatch = containers.find((c) => c.name.toLowerCase().includes(lower));
 
     try {
-      const res = await fetch('http://localhost:4100/api/rca/investigate', {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/rca/investigate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

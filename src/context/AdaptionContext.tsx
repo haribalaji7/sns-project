@@ -7,10 +7,10 @@ import type {
   AdaptionIntegrationLog,
   RegisteredModel,
 } from '../types/sentinel';
-import { useSentinel } from './sentinelHooks';
+import { OPS_AGENT_BASE, useSentinel } from './sentinelHooks';
 import { AdaptionContext, type AdaptionContextValue } from './adaptionHooks';
 
-const AGENT_BASE = 'http://localhost:4100';
+const AGENT_BASE = OPS_AGENT_BASE;
 
 const INITIAL_REGISTRY: RegisteredModel[] = [
   {
@@ -134,7 +134,7 @@ export const AdaptionProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       refreshLogs();
     } catch {
       setConnectionState('offline');
-      setConnectionError('Sentinel Ops & Adaption backend (localhost:4100) is offline. Run: npm run ops-agent');
+      setConnectionError(`Sentinel Ops & Adaption backend (${AGENT_BASE}) is offline. Run: npm run ops-agent`);
     }
   }, [refreshLogs]);
 
@@ -279,7 +279,7 @@ export const AdaptionProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } catch {
         if (!active) return;
         setConnectionState('offline');
-        setConnectionError('Sentinel Ops & Adaption backend (localhost:4100) is offline. Run: npm run ops-agent');
+        setConnectionError(`Sentinel Ops & Adaption backend (${AGENT_BASE}) is offline. Run: npm run ops-agent`);
       }
     })();
     return () => {

@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "start": "node server/ops-agent.mjs",
     "ops-agent": "node server/ops-agent.mjs"
   },
   "dependencies": {

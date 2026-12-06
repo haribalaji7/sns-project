@@ -35,13 +35,26 @@ import type {
   VulnerabilityFinding,
 } from '../types/sentinel';
 
+export const OPS_AGENT_BASE: string = (() => {
+  const configured = import.meta.env.VITE_OPS_AGENT_URL;
+  if (configured) return String(configured).replace(/\/+$/, '');
+  if (typeof window !== 'undefined') {
+    const { hostname, port, origin } = window.location;
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      return port === '4100' ? origin : 'http://localhost:4100';
+    }
+    return origin;
+  }
+  return 'http://localhost:4100';
+})();
+
 export const DEFAULT_MONOLITH_CONFIG = {
   baseUrl: 'http://localhost:4000',
   healthUrl: 'http://localhost:4000/api/health',
   metricsUrl: 'http://localhost:4000/api/ops/metrics',
   logsUrl: 'http://localhost:4000/api/ops/logs',
   recoverUrl: 'http://localhost:4000/api/ops/recover',
-  opsAgentBaseUrl: 'http://localhost:4100',
+  opsAgentBaseUrl: OPS_AGENT_BASE,
   sentinelKeyHeader: 'X-Sentinel-Key',
   sentinelKey: 'sentinel_ops_key_2026',
 } as const;

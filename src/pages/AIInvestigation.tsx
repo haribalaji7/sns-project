@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Bot, Send, ShieldCheck, Sparkles } from 'lucide-react';
-import { useSentinel } from '../context/sentinelHooks';
+import { OPS_AGENT_BASE, useSentinel } from '../context/sentinelHooks';
 import { StructuredRCACard, TelemetryTestModal, type StructuredAnalysis } from '../components/StructuredRCACard';
 
 const SUGGESTED_QUESTIONS = [
@@ -49,7 +49,7 @@ export const AIInvestigation: React.FC = () => {
     ].join('\n');
 
     try {
-      const res = await fetch('http://localhost:4100/api/adaption/responses', {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/adaption/responses`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: 'deepseek-v4-flash', input: prompt }),
@@ -100,7 +100,7 @@ export const AIInvestigation: React.FC = () => {
                   .filter((l) => l.incidentId === incident.id || incident.affectedServices.includes(l.service))
                   .slice(0, 8)
                   .map((l) => `${l.timestamp} [${l.severity}] ${l.service}: ${l.message}`);
-                const res = await fetch('http://localhost:4100/api/ai/analyze', {
+                const res = await fetch(`${OPS_AGENT_BASE}/api/ai/analyze`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({

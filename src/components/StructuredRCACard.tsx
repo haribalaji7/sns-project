@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, ShieldAlert, ShieldCheck, Sparkles, X } from 'lucide-react';
-import { useSentinel } from '../context/sentinelHooks';
+import { OPS_AGENT_BASE, useSentinel } from '../context/sentinelHooks';
 import type { StructuredAnalysis } from '../types/sentinel';
 
 export type { StructuredAnalysis };
@@ -24,7 +24,7 @@ export const StructuredRCACard: React.FC<{
     setApproving(true);
     setErrMsg(null);
     try {
-      const res = await fetch('http://localhost:4100/api/ai/remediate/approve', {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/ai/remediate/approve`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -188,7 +188,7 @@ export const TelemetryTestModal: React.FC<{
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('http://localhost:4100/api/ai/analyze', {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/ai/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -11,7 +11,7 @@ import {
   Sparkles,
   Wrench,
 } from 'lucide-react';
-import { useSentinel } from '../context/sentinelHooks';
+import { OPS_AGENT_BASE, useSentinel } from '../context/sentinelHooks';
 import { useAdaption } from '../context/adaptionHooks';
 import { StructuredRCACard, TelemetryTestModal } from '../components/StructuredRCACard';
 import { SeverityBadge } from '../components/StatusBadge';
@@ -61,7 +61,7 @@ export const AdaptionWorkspace: React.FC = () => {
 
   const loadAnalysesHistory = async () => {
     try {
-      const res = await fetch('http://localhost:4100/api/ai/analyses');
+      const res = await fetch(`${OPS_AGENT_BASE}/api/ai/analyses`);
       if (res.ok) {
         const data = await res.json();
         setSavedAnalyses(data.analyses || []);
@@ -73,7 +73,7 @@ export const AdaptionWorkspace: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    fetch('http://localhost:4100/api/ai/analyses')
+    fetch(`${OPS_AGENT_BASE}/api/ai/analyses`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (active && data?.analyses) setSavedAnalyses(data.analyses);
@@ -97,7 +97,7 @@ export const AdaptionWorkspace: React.FC = () => {
     setActionBanner(null);
     setSelectedProblemId(prob.id);
     try {
-      const res = await fetch('http://localhost:4100/api/ai/analyze', {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/ai/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -144,7 +144,7 @@ export const AdaptionWorkspace: React.FC = () => {
         }
         executeRecovery(prob.linkedRecoveryId);
       } else {
-        const res = await fetch('http://localhost:4100/api/ai/remediate/approve', {
+        const res = await fetch(`${OPS_AGENT_BASE}/api/ai/remediate/approve`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

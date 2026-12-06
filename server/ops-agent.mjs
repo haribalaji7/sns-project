@@ -24,7 +24,39 @@ import {
 import { getRcaHistory, runIntelligentRca } from './rcaEngine.mjs';
 
 const execFileAsync = promisify(execFile);
-const PORT = Number(process.env.OPS_AGENT_PORT || 4100);
+const PORT = Number(process.env.PORT || process.env.OPS_AGENT_PORT || 4100);
+const DIST_DIR = path.resolve(process.cwd(), 'dist');
+const MONOLITH_HEALTH_URL = process.env.MONOLITH_HEALTH_URL || 'http://localhost:4000/api/health';
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+function tryServeStatic(reqPath, res) {
+  if (!fs.existsSync(DIST_DIR)) return false;
+  const decoded = decodeURIComponent(reqPath === '/' ? '/index.html' : reqPath);
+  const candidate = path.resolve(DIST_DIR, `.${decoded}`);
+  if (!candidate.startsWith(DIST_DIR)) return false;
+
+  const targetFile =
+    fs.existsSync(candidate) && fs.statSync(candidate).isFile()
+      ? candidate
+      : path.join(DIST_DIR, 'index.html');
+  if (!fs.existsSync(targetFile)) return false;
+
+  const ext = path.extname(targetFile).toLowerCase();
+  res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+  fs.createReadStream(targetFile).pipe(res);
+  return true;
+}
 
 // Strict allowlist: AI or UI can NEVER pass arbitrary container names or shell commands
 const ALLOWED_CONTAINERS = new Set(['monolith-api', 'monolith-web']);
@@ -131,7 +163,7 @@ async function collectLiveTelemetrySnapshot() {
   let shopService = 'monolith-commerce-api';
   try {
     const t0 = Date.now();
-    const resp = await fetch('http://localhost:4000/api/health', {
+    const resp = await fetch(MONOLITH_HEALTH_URL, {
       signal: AbortSignal.timeout(2500),
     });
     shopLatencyMs = Math.max(1, Date.now() - t0);
@@ -923,6 +955,10 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       return sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Failed to suggest alternatives' });
     }
+  }
+
+  if (!url.pathname.startsWith('/api/') && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (tryServeStatic(url.pathname, res)) return;
   }
 
   return sendJson(res, 404, { error: 'Not found' });

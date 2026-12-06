@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import {
   DEFAULT_MONOLITH_CONFIG,
+  OPS_AGENT_BASE,
   SentinelContext,
   type LiveTelemetrySnapshot,
   type SentinelContextValue,
@@ -753,9 +754,9 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const refreshLiveTelemetry = useCallback(async () => {
     try {
       const [dockerRes, telemRes, anomRes] = await Promise.all([
-        fetch('http://localhost:4100/api/agent/docker/ps'),
-        fetch('http://localhost:4100/api/agent/telemetry').catch(() => null),
-        fetch('http://localhost:4100/api/anomaly/alerts').catch(() => null),
+        fetch(`${OPS_AGENT_BASE}/api/agent/docker/ps`),
+        fetch(`${OPS_AGENT_BASE}/api/agent/telemetry`).catch(() => null),
+        fetch(`${OPS_AGENT_BASE}/api/anomaly/alerts`).catch(() => null),
       ]);
       if (!dockerRes.ok) throw new Error('Agent offline');
       const data = await dockerRes.json();
@@ -1353,7 +1354,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           )
         );
         if (decision === 'approved') {
-          fetch('http://localhost:4100/api/ai/remediate/approve', {
+          fetch(`${OPS_AGENT_BASE}/api/ai/remediate/approve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Sentinel-Role': currentUserRole },
             body: JSON.stringify({
@@ -1437,7 +1438,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         );
 
         try {
-          const execRes = await fetch('http://localhost:4100/api/agent/recover', {
+          const execRes = await fetch(`${OPS_AGENT_BASE}/api/agent/recover`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -1530,7 +1531,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let postMetrics: RecoveryAction['postMetrics'] | undefined;
 
       try {
-        const verRes = await fetch('http://localhost:4100/api/recovery/verify', {
+        const verRes = await fetch(`${OPS_AGENT_BASE}/api/recovery/verify`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ targetResource: act.targetResource }),
@@ -1623,7 +1624,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!verified) {
         setRecoveryFeedback(`Unsuccessful recovery on ${act.targetResource}: ${verSummary}`);
         try {
-          const altRes = await fetch('http://localhost:4100/api/recovery/alternatives', {
+          const altRes = await fetch(`${OPS_AGENT_BASE}/api/recovery/alternatives`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1711,7 +1712,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const act = recoveryActions.find((a) => a.id === actionId);
       if (!act) return;
       try {
-        const res = await fetch('http://localhost:4100/api/recovery/alternatives', {
+        const res = await fetch(`${OPS_AGENT_BASE}/api/recovery/alternatives`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1746,7 +1747,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
 
       try {
-        const res = await fetch('http://localhost:4100/api/recovery/verify', {
+        const res = await fetch(`${OPS_AGENT_BASE}/api/recovery/verify`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ targetResource: act.targetResource, simulateFailure }),
@@ -2150,7 +2151,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const runAiAnomalyScan = useCallback(async () => {
     setAnomalyScanning(true);
     try {
-      const res = await fetch('http://localhost:4100/api/anomaly/scan', {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/anomaly/scan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
@@ -2181,7 +2182,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }) => {
       setAnomalyScanning(true);
       try {
-        const res = await fetch('http://localhost:4100/api/anomaly/ingest', {
+        const res = await fetch(`${OPS_AGENT_BASE}/api/anomaly/ingest`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -2209,7 +2210,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const acknowledgeAnomalyAlert = useCallback(async (alertId: string) => {
     try {
-      const res = await fetch(`http://localhost:4100/api/anomaly/alerts/${encodeURIComponent(alertId)}/acknowledge`, {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/anomaly/alerts/${encodeURIComponent(alertId)}/acknowledge`, {
         method: 'POST',
       });
       if (res.ok) {
@@ -2224,7 +2225,7 @@ export const SentinelProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const resolveAnomalyAlert = useCallback(async (alertId: string) => {
     try {
-      const res = await fetch(`http://localhost:4100/api/anomaly/alerts/${encodeURIComponent(alertId)}/resolve`, {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/anomaly/alerts/${encodeURIComponent(alertId)}/resolve`, {
         method: 'POST',
       });
       if (res.ok) {

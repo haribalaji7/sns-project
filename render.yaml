@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: sentinel-ai
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/agent/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ADAPTION_API_KEY
+        sync: false
+      - key: MONOLITH_HEALTH_URL
+        sync: false

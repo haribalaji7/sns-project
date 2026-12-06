@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Boxes, CheckCircle2, Lock, RefreshCw, Server, ShieldAlert } from 'lucide-react';
-import { useSentinel } from '../context/sentinelHooks';
+import { OPS_AGENT_BASE, useSentinel } from '../context/sentinelHooks';
 import { HealthBadge } from '../components/StatusBadge';
 import type { K8sCluster, K8sEvent, K8sNode, K8sPod, K8sWorkload } from '../types/sentinel';
 
@@ -24,7 +24,7 @@ export const KubernetesWorkspace: React.FC = () => {
 
   const syncLiveK8s = async () => {
     try {
-      const res = await fetch('http://localhost:4100/api/agent/k8s');
+      const res = await fetch(`${OPS_AGENT_BASE}/api/agent/k8s`);
       if (res.ok) setLiveK8s(await res.json());
     } catch {
       setLiveK8s({ connected: false, error: 'Ops Agent offline' });
@@ -33,7 +33,7 @@ export const KubernetesWorkspace: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    fetch('http://localhost:4100/api/agent/k8s')
+    fetch(`${OPS_AGENT_BASE}/api/agent/k8s`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (active && d) setLiveK8s(d);

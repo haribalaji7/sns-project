@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Bot, CheckCircle2, Clock, ShieldAlert, Sparkles } from 'lucide-react';
-import { useSentinel } from '../context/sentinelHooks';
+import { OPS_AGENT_BASE, useSentinel } from '../context/sentinelHooks';
 import { SeverityBadge } from '../components/StatusBadge';
 import { StructuredRCACard, TelemetryTestModal, type StructuredAnalysis } from '../components/StructuredRCACard';
 import type { IncidentStatus } from '../types/sentinel';
@@ -47,7 +47,7 @@ export const IncidentManagement: React.FC<{ mode?: 'problems' | 'incidents' }> =
         .filter((l) => l.incidentId === inc.id || inc.affectedServices.includes(l.service))
         .slice(0, 8)
         .map((l) => `${l.timestamp} [${l.severity}] ${l.service}: ${l.message}`);
-      const res = await fetch('http://localhost:4100/api/ai/analyze', {
+      const res = await fetch(`${OPS_AGENT_BASE}/api/ai/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
